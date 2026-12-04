@@ -1,0 +1,38 @@
+---
+all:
+  children:
+    proxmox_node:
+      hosts:
+        proxmox1:
+          ansible_host: 192.168.0.10
+    proxmox_guest:
+      children:
+        lxc_container_proxmox:
+          children:
+            life_manager:
+              hosts:
+                life-manager01: {ansible_host: 192.168.0.223, lxc_ctid: 223}
+            github_runner:
+              hosts:
+                runner01: {ansible_host: 192.168.0.224, lxc_ctid: 224}
+            pihole:
+              hosts:
+                pihole01: {ansible_host: 192.168.0.225, lxc_ctid: 225, ansible_connection: local}
+            rues_arcade:
+              hosts:
+                rues-arcade01: {ansible_host: 192.168.0.227, lxc_ctid: 227}
+            rues_cooking_hub:
+              hosts:
+                rues-cooking-hub01: {ansible_host: 192.168.0.228, lxc_ctid: 228}
+            creative_archive:
+              hosts:
+                creative-archive01: {ansible_host: 192.168.0.229, lxc_ctid: 229}
+            tailscale:
+              hosts:
+                tailscale01: {ansible_host: 192.168.0.230, lxc_ctid: 230}
+            notes_archive:
+              hosts:
+                notes-archive01: {ansible_host: 192.168.0.232, lxc_ctid: 232}
+            bare:
+              hosts:
+                bare01: {ansible_host: 192.168.0.250, lxc_ctid: 250, ansible_connection: local}

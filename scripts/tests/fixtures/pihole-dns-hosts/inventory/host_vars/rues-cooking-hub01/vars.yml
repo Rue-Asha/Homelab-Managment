@@ -1,0 +1,3 @@
+---
+nginx_server_name: cooking.rue-asha.dedyn.io
+nginx_tls_enabled: true

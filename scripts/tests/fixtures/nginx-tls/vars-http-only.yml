@@ -1,0 +1,9 @@
+nginx_server_name: 192.168.0.223
+nginx_server_aliases:
+  - life.home.arpa
+nginx_listen_port: 80
+nginx_backend_host: 127.0.0.1
+nginx_backend_port: 3000
+nginx_client_max_body_size: 10m
+nginx_proxy_read_timeout: 60s
+nginx_tls_enabled: false

@@ -29,8 +29,9 @@ traffic, so LAN hosts see it coming from `.230`).
 
 ## Scope
 
-- **IP-only**: `--accept-dns=false`. No MagicDNS, no Pi-hole names over the
-  VPN. Reach hosts by IP.
+- **IP-only** on the router node: `--accept-dns=false`. No MagicDNS. Names for
+  the apps come from Split DNS on the clients, see *Split DNS for the app
+  names*; everything else is reached by IP.
 - Subnet router only, **not** an exit node: remote traffic is not
   full-tunnelled through home.
 - One flat `/24`, one advertised route, IPv4 only.
@@ -123,6 +124,19 @@ Reachable from a client that accepts the route: `http://192.168.0.223`
 (Pi-hole), `https://192.168.0.22:8006` (Proxmox), `ssh` to any guest. Pi-hole
 sees tunnel queries from `192.168.0.230` and answers; DNS over the tunnel is not
 the use case, it just works.
+
+## Split DNS for the app names
+
+The 5 apps are served as `https://<app>.rue-asha.dedyn.io` (certificate
+and runbook: [docs/https-certs.md](https-certs.md)). Off the LAN those names
+resolve only when the tailnet forwards that domain to Pi-hole, which is
+reachable through the advertised route. By hand in the admin console, once:
+DNS, Nameservers, Add nameserver, Custom: `192.168.0.225`, enable *Restrict to
+domain*, domain `rue-asha.dedyn.io`. Only that domain goes to Pi-hole; all other
+lookups on the clients stay as they are. The clients must accept the tailnet's
+DNS settings (the Tailscale app does by default; on the laptop
+`tailscale set --accept-dns=true`). Check from a client off the LAN:
+`dig +short life.rue-asha.dedyn.io` answers `192.168.0.223`.
 
 ## Troubleshooting
 

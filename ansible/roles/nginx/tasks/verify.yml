@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Fail when the TLS certificate is missing or expires soon
+  ansible.builtin.command: openssl x509 -checkend {{ nginx_tls_min_validity_seconds }} -noout -in {{ nginx_tls_certificate }}
+  changed_when: false
+  when: nginx_tls_enabled | bool

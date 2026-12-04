@@ -1,0 +1,10 @@
+nginx_server_name: life.rue-asha.dedyn.io
+nginx_server_aliases: []
+nginx_listen_port: 80
+nginx_backend_host: 127.0.0.1
+nginx_backend_port: 3000
+nginx_client_max_body_size: 10m
+nginx_proxy_read_timeout: 60s
+nginx_tls_enabled: true
+nginx_tls_certificate: /etc/letsencrypt/live/life.rue-asha.dedyn.io/fullchain.pem
+nginx_tls_certificate_key: /etc/letsencrypt/live/life.rue-asha.dedyn.io/privkey.pem

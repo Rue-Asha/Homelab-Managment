@@ -44,6 +44,10 @@ sqlite_backup=0
 tailscale=0
 life_manager_proton=0
 nginx_reload=0
+acme_cert=0
+nginx_tls=0
+pihole_dns=0
+https_wiring=0
 for f in "${files[@]}"; do
   case "$f" in
     *.tfstate|*.tfstate.*) tfstate+=("$f") ;;
@@ -66,6 +70,18 @@ for f in "${files[@]}"; do
   esac
   case "$f" in
     ansible/roles/nginx/*|scripts/tests/nginx-reload.sh) nginx_reload=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/acme_cert/*|scripts/tests/acme-cert.sh) acme_cert=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/nginx/*|scripts/tests/nginx-tls.sh|scripts/tests/fixtures/nginx-tls/*) nginx_tls=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/pihole/*|ansible/inventory/host_vars/pihole01/*|docs/pihole.md|scripts/tests/pihole-dns-hosts.sh|scripts/tests/fixtures/pihole-dns-hosts/*) pihole_dns=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/acme_cert/*|ansible/roles/nginx/*|ansible/playbooks/02_SERVICES/*|ansible/inventory/host_vars/*|docs/https-certs.md|docs/pihole.md|docs/tailscale-subnet-router.md|scripts/tests/https-wiring.sh) https_wiring=1 ;;
   esac
   case "$f" in
     terraform/*) tf_changed=1 ;;
@@ -177,6 +193,22 @@ fi
 
 if [ "$nginx_reload" -eq 1 ]; then
   sensor "nginx-reload fixtures" NGINX_RELOAD_FIXTURES_FAILED scripts/tests/nginx-reload.sh
+fi
+
+if [ "$acme_cert" -eq 1 ]; then
+  sensor "acme-cert fixtures" ACME_CERT_FIXTURES_FAILED scripts/tests/acme-cert.sh
+fi
+
+if [ "$nginx_tls" -eq 1 ]; then
+  sensor "nginx-tls fixtures" NGINX_TLS_FIXTURES_FAILED scripts/tests/nginx-tls.sh
+fi
+
+if [ "$pihole_dns" -eq 1 ]; then
+  sensor "pihole-dns-hosts fixtures" PIHOLE_DNS_HOSTS_FIXTURES_FAILED scripts/tests/pihole-dns-hosts.sh
+fi
+
+if [ "$https_wiring" -eq 1 ]; then
+  sensor "https-wiring fixtures" HTTPS_WIRING_FIXTURES_FAILED scripts/tests/https-wiring.sh
 fi
 
 sensor "iac-apply-gate goldens" IAC_APPLY_GATE_GOLDENS_FAILED tests/hooks/iac-apply-gate.sh

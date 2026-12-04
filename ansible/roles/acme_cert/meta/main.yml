@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT-0
+---
+galaxy_info:
+  author: Rue Asha
+  description: >-
+    Obtain and renew a Let's Encrypt certificate for one host name with
+    certbot and the deSEC DNS-01 plugin, both from Debian apt.
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - acme
+    - certbot
+    - letsencrypt
+    - desec
+    - tls
+
+dependencies: []
