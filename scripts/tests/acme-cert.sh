@@ -257,8 +257,8 @@ YML
       echo "play passed without a token ($extra)"
       exit 1
     }
-    echo "$out" | rg -q "acme_cert_desec_token" || { echo "$out"; echo "failure does not name the variable"; exit 1; }
-    echo "$out" | rg -q "TASK \[acme_cert : (Install|Write|Obtain|Enable)" && { echo "$out"; echo "a task after the assert ran"; exit 1; }
+    echo "$out" | grep -Eq "acme_cert_desec_token" || { echo "$out"; echo "failure does not name the variable"; exit 1; }
+    echo "$out" | grep -Eq "TASK \[acme_cert : (Install|Write|Obtain|Enable)" && { echo "$out"; echo "a task after the assert ran"; exit 1; }
   done
   python3 - <<'PY'
 import glob, sys, yaml

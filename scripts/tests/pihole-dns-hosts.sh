@@ -82,7 +82,7 @@ t_all_five() {
   got=$(q pihole01 '.settings[] | select(.key == "dns.hosts") | .value | fromjson | tojson')
   [ "$got" = "$APP_JSON" ] || { echo "dns.hosts value: $got"; return 1; }
   [ "$(q pihole01 '.hosts | length')" = 5 ] || { echo "pihole_dns_hosts is not 5 entries"; return 1; }
-  q pihole01 '.hosts[]' | rg -q 'tailscale|runner|\.225|\.224|\.230' && { echo "non-app host in list"; return 1; }
+  q pihole01 '.hosts[]' | grep -Eq 'tailscale|runner|\.225|\.224|\.230' && { echo "non-app host in list"; return 1; }
   return 0
 }
 
@@ -108,9 +108,9 @@ t_default() {
 t_doc() {
   local f=docs/pihole.md m=0
   for w in 'dns\.hosts' 'pihole_dns_hosts' 'docs/https-certs\.md|\(https-certs\.md\)'; do
-    rg -q "$w" "$f" || { echo "docs/pihole.md lacks: $w"; m=1; }
+    grep -Eq "$w" "$f" || { echo "docs/pihole.md lacks: $w"; m=1; }
   done
-  rg -qi 'hand-added|added by hand|hand-made' "$f" || { echo "docs/pihole.md lacks the hand-added records replacement note"; m=1; }
+  grep -Eqi 'hand-added|added by hand|hand-made' "$f" || { echo "docs/pihole.md lacks the hand-added records replacement note"; m=1; }
   return "$m"
 }
 

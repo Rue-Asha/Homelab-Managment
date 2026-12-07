@@ -42,7 +42,7 @@ t_names() {
     grep -qx "nginx_server_name: $app.rue-asha.dedyn.io" "$(hv "$host")" || { echo "$host: nginx_server_name is not $app.rue-asha.dedyn.io"; return 1; }
     ! grep -q 'nginx_server_aliases' "$(hv "$host")" || { echo "$host: still sets nginx_server_aliases"; return 1; }
   done
-  ! rg -n 'home\.arpa' ansible || { echo "home.arpa left under ansible/"; return 1; }
+  ! grep -rn 'home\.arpa' ansible || { echo "home.arpa left under ansible/"; return 1; }
 }
 
 t_smoke() {
