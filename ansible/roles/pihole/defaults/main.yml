@@ -19,13 +19,6 @@ pihole_settings:
   - key: dns.interface
     value: "{{ pihole_interface }}"
     compare: "{{ pihole_interface }}"
-  - key: dns.hosts
-    value: "{{ pihole_dns_hosts | to_json }}"
-    compare: "{{ pihole_dns_hosts | map('replace', ' ', '') | join(',') }}"
-
-# Local DNS records, "<ip> <name>" each. The list is authoritative: records
-# added by hand in the admin UI are replaced. Hosts derive it from the inventory.
-pihole_dns_hosts: []
 
 # --- Install ---
 pihole_core_repo: https://github.com/pi-hole/pi-hole.git

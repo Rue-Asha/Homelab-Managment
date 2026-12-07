@@ -46,30 +46,8 @@ Role Variables
 | `nginx_client_max_body_size` | `10m` | Max request body size. |
 | `nginx_gzip_enabled` | `true` | Toggle gzip. |
 | `nginx_remove_default_site` | `false` | Remove the stock default site (services with a proxy vhost set this true). |
-| `nginx_tls_enabled` | `false` | Opt-in TLS. Off renders the plain-HTTP vhost; on renders the TLS vhost (see below), removes the stock default site and runs the expiry verify. |
-| `nginx_tls_certificate` | `/etc/letsencrypt/live/{{ nginx_server_name }}/fullchain.pem` | Certificate nginx serves; the `acme_cert` role writes it there. |
-| `nginx_tls_certificate_key` | `/etc/letsencrypt/live/{{ nginx_server_name }}/privkey.pem` | Private key for the certificate. |
-| `nginx_tls_min_validity_seconds` | `1209600` | The deploy fails when the certificate is absent or expires within this many seconds (14 days). |
+| `nginx_tls_enabled` | `false` | TLS scaffolded off (plain HTTP); services enable as needed. |
 | `nginx_install_dir` | `/opt/nginx` | Where SETUP_INFO.txt is written. |
-
-TLS
----
-
-With `nginx_tls_enabled: true` the vhost has two servers, both `default_server`:
-
-- `:80` answers `301 https://<nginx_server_name>$request_uri` for everything
-  (a fixed name, never `$host`, so IP-only and unknown `Host` land on the real
-  name), except `location = /healthz`, which still proxies to the backend over
-  HTTP so smoke checks and backup health checks keep working.
-- `:443 ssl` serves the certificate, TLSv1.2/1.3 only, and proxies with
-  `X-Forwarded-Proto $scheme`.
-
-No `Strict-Transport-Security` header is sent. The stock default site is removed
-whenever TLS is on, because it would claim `default_server` on :80 too. The
-last task of the role runs `openssl x509 -checkend` on the certificate and
-fails the play when it is missing or near expiry. Issuing and renewing the
-certificate is the `acme_cert` role's job; the rollout runbook is
-[docs/https-certs.md](../../../docs/https-certs.md).
 
 > **Firewall:** this role does **not** manage the host firewall. Opening the
 > port nginx listens on (e.g. `80/tcp`) is left to a base/host-level layer.

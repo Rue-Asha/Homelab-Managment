@@ -11,7 +11,3 @@
 
 - name: Write setup information
   ansible.builtin.import_tasks: info.yml
-
-- name: Verify the TLS certificate is valid long enough
-  ansible.builtin.import_tasks: verify.yml
-  when: nginx_tls_enabled | bool

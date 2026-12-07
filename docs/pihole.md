@@ -18,23 +18,6 @@ one workflow run; see *Create or rebuild*.
 | Pinned version | `pihole_version` in `ansible/inventory/host_vars/pihole01/vars.yml` |
 | Admin password | `pihole_password` in `ansible/inventory/host_vars/pihole01/vault.yml` (ansible-vault, created by hand) |
 
-## Local DNS records
-
-Pi-hole answers the app names (`life.rue-asha.dedyn.io` and the other four)
-with the host's LAN IP, through its `dns.hosts` setting. The role converges it
-from `pihole_dns_hosts`, a list of `"<ip> <name>"` entries (default `[]`).
-`host_vars/pihole01/vars.yml` derives the list from the inventory: one entry for
-every host with `nginx_tls_enabled` true, IP from its `ansible_host`, name from
-its `nginx_server_name`, sorted. Nothing is typed twice; a new TLS host shows
-up on the next `pihole.yml` run. A re-run with nothing changed leaves FTL alone.
-
-The list is authoritative: records added by hand in the Pi-hole admin UI are
-replaced on the next deploy. Add them to the derivation instead.
-
-Check after a deploy: `dig +short life.rue-asha.dedyn.io @192.168.0.225`
-answers the host's IP. The certificates and the rest of the HTTPS setup are in
-[docs/https-certs.md](https-certs.md).
-
 ## The DNS-outage risk
 
 If the router hands out `192.168.0.225` as the LAN's resolver and `pihole01`

@@ -29,7 +29,7 @@
   ansible.builtin.file:
     path: /etc/nginx/sites-enabled/default
     state: absent
-  when: nginx_remove_default_site | bool or nginx_tls_enabled | bool
+  when: nginx_remove_default_site | bool
 
 - name: Validate full nginx configuration
   ansible.builtin.command: nginx -t

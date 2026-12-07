@@ -1,3 +1,0 @@
----
-nginx_server_name: tailscale.rue-asha.dedyn.io
-nginx_tls_enabled: false
