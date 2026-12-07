@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT-0
+---
+# No no_log here: it would censor fail_msg. The checks only test definedness and length,
+# never template the value.
+- name: Assert the deSEC token is defined and not empty
+  ansible.builtin.assert:
+    that:
+      - acme_cert_desec_token is defined
+      - acme_cert_desec_token | length > 0
+    fail_msg: >-
+      acme_cert_desec_token is undefined or empty. Vault the deSEC token into
+      ansible/inventory/group_vars/proxmox_guest/vault.yml (see docs/https-certs.md),
+      or set nginx_tls_enabled: false to stay on plain HTTP.

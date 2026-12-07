@@ -1,0 +1,11 @@
+track: feature
+live: true
+triage: "feature + live — TLS with auto-renewal for the 5 app sites via deSEC + Let's Encrypt DNS-01. Appetite: 1-2 sessions."
+base: main
+gate0: 2026-12-04
+gate1: 2026-12-04
+gate2: 2026-12-04
+learnings:
+  - 'Planner/builders in a flow worktree of an IaC repo: copy terraform/environments/homelab/.terraform from the primary checkout right after flow-unit start. (weil: the worktree provider cache lacked hashicorp/local and proof failed with TERRAFORM_VALIDATE_FAILED for planner and builders)'
+  - 'Briefing builders in a repo with a commit hook that runs proof: say to export ANSIBLE_CONFIG=$PWD/ansible/ansible.cfg before git commit. (weil: commits failed in the fixer without it)'
+  - 'Subagent hand-back that says only a placeholder: check the unit branch with git log and diff --name-only, then re-ask for the real report, before merging. (weil: U3 reported placeholder after committing 4 tasks; truncated diff --stat paths looked like edits outside its files)'

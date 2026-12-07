@@ -1,0 +1,5 @@
+[ "192.168.0.223 life.rue-asha.dedyn.io",
+  "192.168.0.227 arcade.rue-asha.dedyn.io",
+  "192.168.0.228 cooking.rue-asha.dedyn.io",
+  "192.168.0.229 creative.rue-asha.dedyn.io",
+  "192.168.0.232 notes.rue-asha.dedyn.io" ]

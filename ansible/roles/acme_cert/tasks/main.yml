@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Check the deSEC token is set
+  ansible.builtin.import_tasks: assert.yml
+
+- name: Install certbot and the deSEC plugin
+  ansible.builtin.import_tasks: install.yml
+
+- name: Write the deSEC credentials
+  ansible.builtin.import_tasks: credentials.yml
+
+- name: Obtain the certificate
+  ansible.builtin.import_tasks: certificate.yml
+
+- name: Set up renewal
+  ansible.builtin.import_tasks: renewal.yml

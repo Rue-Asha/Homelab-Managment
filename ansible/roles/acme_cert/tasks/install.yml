@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Install certbot and the deSEC plugin
+  ansible.builtin.apt:
+    name:
+      - certbot
+      - python3-certbot-dns-desec
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
