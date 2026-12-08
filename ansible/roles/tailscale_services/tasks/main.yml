@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Entry point: imports each logical task file in execution order.
+- name: Check the node can host Tailscale Services
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Apply the services config
+  ansible.builtin.import_tasks: configure.yml
+
+- name: Verify the services are served
+  ansible.builtin.import_tasks: verify.yml

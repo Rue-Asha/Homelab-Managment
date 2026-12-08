@@ -12,6 +12,7 @@ nginx_backend_host: 127.0.0.1
 nginx_backend_port: "{{ rues_cooking_hub_port }}"
 nginx_server_aliases:
   - cooking.home.arpa
+  - '~^cooking-hub\.[a-z0-9-]+\.ts\.net$'
 nginx_service_description: "the Rues Cooking Hub web service"
 # Photos go up to 15 MB; nginx's default 10m would answer 413 before the app (BODY_SIZE_LIMIT 16M) decides.
 nginx_client_max_body_size: 16m

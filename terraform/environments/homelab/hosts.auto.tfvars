@@ -111,8 +111,9 @@ lxc_hosts = {
   }
 
   # Tailscale subnet router for off-LAN access. Needs /dev/net/tun, which only
-  # the operator playbook can pass through. Configured by
-  # 01_BASE_CONFIGURATION/tailscale.yml, never by a deploy.
+  # the operator playbook can pass through. A deploy configures only its
+  # Tailscale Services (02_SERVICES/tailnet-services.yml); everything else is
+  # 01_BASE_CONFIGURATION/tailscale.yml, run by the operator.
   "tailscale01" = {
     ipv4    = "192.168.0.230/24"
     groups  = ["tailscale"]

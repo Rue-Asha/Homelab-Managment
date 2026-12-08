@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Read-only checks, all before any `tailscale serve` call. They run in check
+# mode too, so a dry run still shows a node that cannot host the services.
+- name: Ensure the pilot selection names declared services
+  ansible.builtin.assert:
+    that:
+      - tailscale_services_only | difference(tailscale_services_services | map(attribute='name') | list) | length < 1
+    quiet: true
+    fail_msg: >-
+      tailscale_services_only names {{ tailscale_services_only | difference(tailscale_services_services | map(attribute='name') | list) | join(', ') }},
+      not declared in tailscale_services_services
+      ({{ tailscale_services_services | map(attribute='name') | join(', ') }}).
+
+- name: Read the Tailscale backend state
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_services_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Ensure tailscaled is running
+  ansible.builtin.assert:
+    that:
+      - tailscale_services_status['rc'] | int == 0
+      - (tailscale_services_status['stdout'] | from_json)['BackendState'] | default('NoState', true) is match('^Running$')
+    quiet: true
+    fail_msg: >-
+      tailscaled on {{ inventory_hostname }} is not running
+      (`tailscale status --json` rc {{ tailscale_services_status['rc'] }},
+      state {{ ((tailscale_services_status['stdout'] | from_json)['BackendState'] | default('NoState', true))
+      if tailscale_services_status['rc'] | int == 0 else 'unreadable' }}).
+      Check `systemctl status tailscaled`; join the node with 01_BASE_CONFIGURATION/tailscale.yml
+      if it is not logged in.
+
+- name: Read the Tailscale client version
+  ansible.builtin.command: tailscale version
+  register: tailscale_services_version
+  changed_when: false
+  check_mode: false
+
+- name: Ensure the client supports Tailscale Services
+  ansible.builtin.assert:
+    that:
+      - tailscale_services_version['stdout_lines'][0] is version(tailscale_services_min_version, '>=')
+    quiet: true
+    fail_msg: >-
+      {{ inventory_hostname }} runs Tailscale {{ tailscale_services_version['stdout_lines'][0] }};
+      Tailscale Services needs {{ tailscale_services_min_version }} or newer.
+      Upgrade it by running 01_BASE_CONFIGURATION/tailscale.yml first.

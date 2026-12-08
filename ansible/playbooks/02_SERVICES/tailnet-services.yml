@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Publishes the homelab apps as Tailscale Services from tailscale01: HTTPS at
+# https://<name>.<tailnet>.ts.net, proxied to each app's LAN address. Applies
+# the Serve services only (`tailscale serve --service`, compared against
+# `serve status --json`). It never runs `tailscale up`, needs no
+# auth key and does not touch the node's join state; joining is
+# 01_BASE_CONFIGURATION/tailscale.yml, from the workstation.
+#
+# Only the tailscale_services role runs, so a `common` change does not deploy
+# tailscale01. The deploy workflow runs this when the playbook, the role or
+# host_vars/tailscale01 change.
+#
+# Pilot with one service (docs/tailscale-https.md):
+#   ansible-playbook ansible/playbooks/02_SERVICES/tailnet-services.yml \
+#     -e '{"tailscale_services_only": ["arcade"]}'
+# The selection narrows only what is applied and verified; other declared
+# services stay live untouched, so this is safe after the rollout too. A name
+# that is not declared fails the play before any serve call.
+- name: Publish the apps as Tailscale Services
+  hosts: tailscale
+  become: true
+  gather_facts: false
+  roles:
+    - tailscale_services

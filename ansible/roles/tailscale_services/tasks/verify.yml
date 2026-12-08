@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT-0
+---
+# The LAN runner is not in the tailnet, so the check runs on tailscale01 itself.
+# A dry run applied nothing, so there is nothing to verify.
+- name: Verify the services config
+  when: not ansible_check_mode
+  block:
+    - name: Read the live services again
+      ansible.builtin.import_tasks: compare.yml
+
+    - name: Verify the live config
+      ansible.builtin.assert:
+        that:
+          - tailscale_services_plan['todo'] | length < 1
+          - tailscale_services_plan['extra'] | length < 1
+        quiet: true
+        fail_msg: >-
+          The live Tailscale Services on {{ inventory_hostname }} do not match the config.
+          Wrong: {{ tailscale_services_plan['todo'] | map(attribute='msg') | join('; ') | default('none', true) }}.
+          Unexpected: {{ tailscale_services_plan['extra'] | join(', ') | default('none', true) }}.
+
+    # Probes the hop Serve proxies to, not the ts.net name: tailscale01 runs
+    # --accept-dns=false, so it may not resolve or reach its own service.
+    - name: Check the backend health
+      ansible.builtin.uri:
+        url: "{{ item['target'] }}/healthz"
+        status_code: 200
+        timeout: "{{ tailscale_services_healthz_timeout }}"
+      register: tailscale_services_health
+      changed_when: false
+      failed_when: false
+      loop: "{{ tailscale_services_plan['wanted'] }}"
+      loop_control:
+        label: "svc:{{ item['name'] }}"
+
+    - name: Ensure every backend answered
+      ansible.builtin.fail:
+        msg: >-
+          svc:{{ item['item']['name'] }} backend {{ item['item']['target'] }}/healthz
+          did not answer 200 (status {{ item['status'] | default('none') }}) {{ item['msg'] | default('') }}
+      when: item['status'] | default(-1) | int != 200
+      loop: "{{ tailscale_services_health['results'] }}"
+      loop_control:
+        label: "svc:{{ item['item']['name'] }}"

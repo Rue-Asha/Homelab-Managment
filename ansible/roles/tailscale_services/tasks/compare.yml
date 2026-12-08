@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT-0
+---
+# `tailscale serve get-config --all` prints identical JSON whether a service
+# listens in HTTP or HTTPS mode, so the mode is read from `serve status --json`.
+- name: Read the live Serve state
+  ansible.builtin.command: tailscale serve status --json
+  register: tailscale_services_serve
+  changed_when: false
+  check_mode: false
+
+- name: Compare the live services with the wanted ones
+  ansible.builtin.set_fact:
+    tailscale_services_plan: "{{ lookup('ansible.builtin.template', 'serve_plan.json.j2') | from_json }}"

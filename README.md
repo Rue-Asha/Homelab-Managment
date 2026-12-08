@@ -22,6 +22,7 @@ its own lightweight LXC, and a playbook is the only way in.
 | `common` | Base host hardening shared by every guest |
 | `guest_bootstrap` | First run on a fresh guest: `ansible` user + sudo |
 | `proxmox_lxc_tun` | `/dev/net/tun` passthrough on the node, play 1 of `01_BASE_CONFIGURATION/tailscale.yml` |
+| `tailscale_services` | Tailscale Services (HTTPS names for the apps) on `tailscale01`, `02_SERVICES/tailnet-services.yml`, run by CD (`docs/tailscale-https.md`) |
 | `tailscale` | Subnet router on `tailscale01`, play 2 of `01_BASE_CONFIGURATION/tailscale.yml`; operator run from the workstation, never by CD (`docs/tailscale-subnet-router.md`) |
 | `github_runner` | Self-hosted GitHub Actions runner that deploys merges to `main` |
 | `egress_firewall` | Default-drop outbound nftables firewall (on the runner) |

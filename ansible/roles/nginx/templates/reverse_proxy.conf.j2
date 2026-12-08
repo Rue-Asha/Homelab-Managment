@@ -1,5 +1,14 @@
 {{ ansible_managed | comment }}
 
+# Only the trusted proxies (the Tailscale Service host) get to say the request was https;
+# everyone else keeps the scheme nginx saw, so LAN clients cannot spoof it.
+map $remote_addr $forwarded_proto {
+    default $scheme;
+{% for addr in nginx_trusted_proxy_addresses %}
+    {{ addr }} $http_x_forwarded_proto;
+{% endfor %}
+}
+
 server {
     listen {{ nginx_listen_port }};
     server_name {{ ([nginx_server_name] + nginx_server_aliases) | join(' ') }};
@@ -12,7 +21,7 @@ server {
         proxy_set_header Host              $host;
         proxy_set_header X-Real-IP         $remote_addr;
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_read_timeout {{ nginx_proxy_read_timeout }};
     }
 }

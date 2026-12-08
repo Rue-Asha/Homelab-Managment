@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Only services that differ are touched. A listener that exists in HTTP mode or
+# with another target is cleared first (`serve --https` refuses a port that
+# already serves "http"); services that are wanted and correct are never cleared.
+- name: Compare the live services with the wanted ones
+  ansible.builtin.import_tasks: compare.yml
+
+- name: Clear services that are wrong or no longer wanted
+  ansible.builtin.command: "tailscale serve clear {{ item }}"
+  changed_when: true
+  loop: >-
+    {{ (tailscale_services_plan['todo'] | selectattr('present') | map(attribute='name') | map('regex_replace', '^', 'svc:') | list)
+       + tailscale_services_plan['extra'] }}
+
+- name: Apply the services in HTTPS mode
+  ansible.builtin.command: "tailscale serve --service=svc:{{ item['name'] }} --https={{ tailscale_services_https_port }} --bg {{ item['target'] }}"
+  changed_when: true
+  loop: "{{ tailscale_services_plan['todo'] }}"
+  loop_control:
+    label: "svc:{{ item['name'] }}"
+
+- name: Advertise each applied service
+  ansible.builtin.command: "tailscale serve advertise svc:{{ item['name'] }}"
+  changed_when: true
+  loop: "{{ tailscale_services_plan['todo'] }}"
+  loop_control:
+    label: "svc:{{ item['name'] }}"

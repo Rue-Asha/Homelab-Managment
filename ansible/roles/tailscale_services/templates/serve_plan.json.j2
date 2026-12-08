@@ -1,0 +1,25 @@
+{#- Compares the wanted services with `tailscale serve status --json`; tailscale_services_only narrows what is applied and verified (the pilot).
+    wanted: every service the run should serve; todo: wanted ones that are missing, not in HTTPS mode or aimed at another target
+    (present: already live, so it needs `serve clear` first); extra: live services that are not declared at all (declared ones outside the pilot selection are left alone). -#}
+{% set live = (tailscale_services_serve['stdout'] | trim | default('{}', true) | from_json)['Services'] | default({}, true) %}
+{% set port = tailscale_services_https_port | string %}
+{% set out = namespace(wanted=[], todo=[]) %}
+{% for svc in tailscale_services_services if not tailscale_services_only or svc['name'] in tailscale_services_only %}
+{% set target = 'http://' ~ hostvars[svc['host']]['ansible_host'] ~ ':' ~ tailscale_services_target_port %}
+{% set entry = live['svc:' ~ svc['name']] | default({}, true) %}
+{% set https = ((entry.get('TCP') or {}).get(port) or {}).get('HTTPS') | default(false, true) %}
+{% set proxy = namespace(target='') %}
+{% for host, web in (entry.get('Web') or {}).items() if host is match('^' ~ (svc['name'] | regex_escape) ~ '\\.[^:]+:' ~ port ~ '$') %}
+{% set proxy.target = ((web.get('Handlers') or {}).get('/') or {}).get('Proxy') | default('', true) %}
+{% endfor %}
+{% set out.wanted = out.wanted + [{'name': svc['name'], 'target': target}] %}
+{% if not entry %}
+{% set out.todo = out.todo + [{'name': svc['name'], 'target': target, 'present': false, 'msg': 'missing: svc:' ~ svc['name']}] %}
+{% elif not https %}
+{% set out.todo = out.todo + [{'name': svc['name'], 'target': target, 'present': true, 'msg': 'not in HTTPS mode: svc:' ~ svc['name']}] %}
+{% elif proxy.target not in [target] %}
+{% set out.todo = out.todo + [{'name': svc['name'], 'target': target, 'present': true, 'msg': 'wrong target (wanted ' ~ target ~ ', live ' ~ proxy.target ~ '): svc:' ~ svc['name']}] %}
+{% endif %}
+{% endfor %}
+{% set names = tailscale_services_services | map(attribute='name') | map('regex_replace', '^', 'svc:') | list %}
+{{ {'wanted': out.wanted, 'todo': out.todo, 'extra': live.keys() | list | difference(names)} | to_json }}
