@@ -3,3 +3,14 @@
 # The pre-auth key is prompted at run time and never stored, so there is no
 # vault.yml for this host.
 proxmox_lxc_tun_enabled: true
+
+# --- Tailscale Services (02_SERVICES/tailnet-services.yml) ---
+# Each app is published at https://<name>.<tailnet>.ts.net and proxied to the
+# host's LAN address on :80. `host` is an inventory name; its address comes from
+# hosts.auto.tfvars. The ts.net name for each app's nginx vhost derives from `name`.
+tailscale_services_services:
+  - {name: life-manager, host: life-manager01}
+  - {name: arcade, host: rues-arcade01}
+  - {name: cooking-hub, host: rues-cooking-hub01}
+  - {name: creative-archive, host: creative-archive01}
+  - {name: notes-archive, host: notes-archive01}

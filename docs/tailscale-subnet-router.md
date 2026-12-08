@@ -25,12 +25,14 @@ traffic, so LAN hosts see it coming from `.230`).
 | TUN passthrough | `ansible/roles/proxmox_lxc_tun`, enabled in `ansible/inventory/host_vars/tailscale01/vars.yml` |
 | Install, forwarding, join | `ansible/roles/tailscale` (`install`, `configure`, `service`, `join`); defaults in `defaults/main.yml` |
 | Pre-auth key | prompted at run time, never stored |
+| Tailscale Services (HTTPS names for the apps) | `ansible/playbooks/02_SERVICES/tailnet-services.yml`, role `tailscale_services`; see [`docs/tailscale-https.md`](tailscale-https.md) |
 | Tailnet policy | admin console, pasted by hand once (see below) |
 
 ## Scope
 
-- **IP-only**: `--accept-dns=false`. No MagicDNS, no Pi-hole names over the
-  VPN. Reach hosts by IP.
+- `tailscale01` itself runs `--accept-dns=false`: no Pi-hole names over the VPN,
+  hosts are reached by IP. Client devices can use MagicDNS for the app names in
+  [`docs/tailscale-https.md`](tailscale-https.md).
 - Subnet router only, **not** an exit node: remote traffic is not
   full-tunnelled through home.
 - One flat `/24`, one advertised route, IPv4 only.
@@ -54,9 +56,9 @@ existing policy, once:
 1. Apply the tailnet policy above. It must exist before the node joins.
 2. Merge the PR. `runner01` plans exactly one new LXC, Rue approves the
    `infrastructure` environment, `apply` creates `tailscale01`. The deploy job
-   logs `deploy-targets: tailscale01 has no 02_SERVICES playbook` and stays
-   green: expected, same as the runners. No `02_SERVICES` playbook targets the
-   `tailscale` group, so a merge can never restart the VPN.
+   then runs `02_SERVICES/tailnet-services.yml` on it, which configures only the
+   Tailscale Services (`docs/tailscale-https.md`); it never runs `tailscale up`
+   and needs no key.
 3. On the workstation fetch the inventory: `scripts/fetch-inventory.sh`.
 4. In the admin console create a **pre-auth key** (Settings, Keys) with tag
    `tag:subnet-router`. One-off use is enough.
@@ -74,8 +76,11 @@ existing policy, once:
 6. Configure the clients (checklist below).
 
 **Workstation only.** The runner's key has no access to the Proxmox node, which
-play 1 needs, and a merge must never restart the VPN, so CD does not run this
-playbook and `runner01` cannot.
+play 1 needs, and a merge must not join or re-authenticate the node, so CD does
+not run this playbook and `runner01` cannot. A deploy touches `tailscale01` only
+through `02_SERVICES/tailnet-services.yml` (Tailscale Services, see
+[`docs/tailscale-https.md`](tailscale-https.md)); everything else on the node
+is the operator playbook's.
 
 ## Rerun
 
@@ -157,9 +162,11 @@ it answers.
    *The live join is approved without a click* (the policy takes effect here).
 2. ⚠ **Merge the PR.** The runner plan lists exactly one create,
    `module.lxc["tailscale01"]`; approve `infrastructure`; apply. The deploy job
-   logs `deploy-targets: tailscale01 has no 02_SERVICES playbook` and stays
-   green. *The runner plan shows exactly one new container*; *The first
-   merge's deploy run shows the expected warning*.
+   also runs `02_SERVICES/tailnet-services.yml` on `tailscale01`: that is
+   expected, it configures only the Tailscale Services
+   ([`docs/tailscale-https.md`](tailscale-https.md)); on the very first merge the
+   node is not joined yet, so rerun that workflow after step 5. *The runner plan
+   shows exactly one new container*.
 3. **Fetch the inventory**: `scripts/fetch-inventory.sh`, then
    `ansible-inventory --graph`: `tailscale01` sits under `tailscale` →
    `lxc_container_proxmox` → `proxmox_guest` and has an `lxc_ctid`.
