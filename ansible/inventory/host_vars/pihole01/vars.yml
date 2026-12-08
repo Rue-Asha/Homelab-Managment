@@ -4,13 +4,3 @@
 pihole_version: v6.4.3
 
 common_timezone: Europe/Berlin
-
-# --- Local DNS records (dns.hosts) ---
-# One "<ip> <name>" per host that serves TLS under its own name, from the
-# inventory, sorted so a re-run is a no-op.
-pihole_dns_hosts: >-
-  {% set tls = groups['all'] | map('extract', hostvars)
-  | selectattr('nginx_tls_enabled', 'defined') | selectattr('nginx_tls_enabled') | list -%}
-  {{ tls | map(attribute='ansible_host')
-  | zip(tls | map(attribute='nginx_server_name'))
-  | map('join', ' ') | sort | list }}

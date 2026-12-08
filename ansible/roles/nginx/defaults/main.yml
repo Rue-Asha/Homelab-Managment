@@ -22,8 +22,5 @@ nginx_gzip_enabled: true
 nginx_remove_default_site: false
 
 nginx_tls_enabled: false
-nginx_tls_certificate: "/etc/letsencrypt/live/{{ nginx_server_name }}/fullchain.pem"
-nginx_tls_certificate_key: "/etc/letsencrypt/live/{{ nginx_server_name }}/privkey.pem"
-nginx_tls_min_validity_seconds: 1209600
 
 nginx_install_dir: /opt/nginx
