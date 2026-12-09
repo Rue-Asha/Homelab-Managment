@@ -14,6 +14,16 @@ server {
     server_name {{ ([nginx_server_name] + nginx_server_aliases) | join(' ') }};
 
     client_max_body_size {{ nginx_client_max_body_size }};
+{% if nginx_restrict_to_trusted_proxies %}
+
+    # Only the trusted proxies and loopback reach the app; every other peer gets 403.
+{% for addr in nginx_trusted_proxy_addresses %}
+    allow {{ addr }};
+{% endfor %}
+    allow 127.0.0.1;
+    allow ::1;
+    deny all;
+{% endif %}
 
     location / {
         proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};

@@ -11,7 +11,7 @@ and supplies the backend details, at which point nginx becomes the front door on
 port 80 and forwards all traffic to a single upstream process on
 `nginx_backend_host:nginx_backend_port` — a plain HTTP proxy.
 
-The role is **service-agnostic**: its defaults are generic fallbacks. A concrete
+The role is **service-agnostic**: its defaults are generic. A concrete
 service (e.g. a web app on a host) consumes the role and overrides the backend
 port, vhost filename, and `nginx_service_description` in its own
 host_vars/group_vars.
@@ -35,8 +35,9 @@ Role Variables
 | `nginx_service_name` | `nginx` | systemd service name. |
 | `nginx_reverse_proxy_enabled` | `false` | Opt-in: deploy + enable the reverse-proxy vhost. Off = stock default site only. |
 | `nginx_server_name` | default IPv4 fact | `server_name` for the vhost. |
-| `nginx_server_aliases` | `[]` | Extra `server_name` entries (e.g. a LAN domain) next to `nginx_server_name`, which stays the name smoke checks send as `Host`. Entries starting with `~` are nginx regexes: the app hosts use `~^<service>\.[a-z0-9-]+\.ts\.net$` so the Tailscale Service name matches without the tailnet name being in the repo. |
+| `nginx_server_aliases` | `[]` | Extra `server_name` entries next to `nginx_server_name`, which stays the name smoke checks send as `Host`. Entries starting with `~` are nginx regexes: the app hosts use `~^<service>\.[a-z0-9-]+\.ts\.net$` so the Tailscale Service name matches without the tailnet name being in the repo. |
 | `nginx_trusted_proxy_addresses` | `[192.168.0.230]` | Peers (tailscale01, which hosts the Tailscale Services) whose `X-Forwarded-Proto` nginx passes on. Every other peer gets the scheme nginx saw (`http`). |
+| `nginx_restrict_to_trusted_proxies` | `false` | Opt-in lockdown (set `true` on the 5 app hosts): the vhost emits `allow` for each `nginx_trusted_proxy_addresses` entry plus `127.0.0.1` and `::1`, then `deny all`, so every other peer gets 403, `/healthz` included. Off renders no `allow`/`deny`. |
 | `nginx_listen_port` | `80` | Port nginx listens on. |
 | `nginx_backend_host` | `127.0.0.1` | Backend host to proxy to. |
 | `nginx_backend_port` | `8080` | Backend port (override per service). |
@@ -62,8 +63,13 @@ forwards that header only when `$remote_addr` is in
 `nginx_trusted_proxy_addresses`; otherwise it sends `$scheme`. Without this the
 app sees `http` and SvelteKit's origin check rejects form POSTs from the https
 page, and with it a LAN client cannot claim https by sending its own header.
-`http://<LAN IP>` stays a plain fallback: no redirect, no HSTS, no :443
-listener. Setup and checks: `docs/tailscale-https.md`.
+The vhost has no redirect, no HSTS and no :443 listener. With
+`nginx_restrict_to_trusted_proxies` true it answers HTTP only to
+`nginx_trusted_proxy_addresses` and loopback and returns 403 to every other peer;
+the app hosts also remove the stock default site, so a foreign `Host` header gets
+403 too. Break-glass: SSH to the guest, or `http://<LAN IP>` from a tailnet device
+with subnet routes (the subnet router makes it arrive from `192.168.0.230`, which is
+allowed). Setup and checks: `docs/tailscale-https.md`.
 
 Dependencies
 ------------

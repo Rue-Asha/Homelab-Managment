@@ -3,9 +3,12 @@
 The 5 apps are reachable at `https://<name>.<tailnet>.ts.net` from any device on
 the tailnet. `tailscale01` publishes each app as a Tailscale Service and proxies it
 over HTTP to the app's LAN address; tailscaled provisions and renews the certificate
-(Let's Encrypt), so there is no certificate handling in this repo. `http://<LAN IP>`
-keeps working unchanged as the fallback. The tailnet name is not in the repo: read it
-from the admin console or `tailscale status`.
+(Let's Encrypt), so there is no certificate handling in this repo. nginx on each app
+guest answers HTTP only to `tailscale01` and loopback and returns 403 to every other
+peer (`nginx_restrict_to_trusted_proxies`, set on the 5 app hosts). Break-glass paths:
+SSH to the guest, or `http://<LAN IP>` from a tailnet device with subnet routes (the
+subnet router makes the request arrive from `192.168.0.230`, which is allowed). The
+tailnet name is not in the repo: read it from the admin console or `tailscale status`.
 
 | Service | Target |
 |---|---|
@@ -164,9 +167,10 @@ Serve keeps `Host` as the ts.net name and sends `X-Forwarded-Proto: https`,
 `Tailscale-User-Login`. nginx on each app host therefore trusts `X-Forwarded-Proto`
 only when the request comes from `192.168.0.230` (`tailscale01`) and otherwise keeps
 `$scheme`. A form POST through the Service passes as `https://<name>.<tailnet>.ts.net`,
-a POST over `http://<LAN IP>` as `http://<LAN IP>`; no per-app `ORIGIN` is set. nginx
-also lists the ts.net name as a `server_name`, otherwise the request lands in the stock
-`default_server`.
+a POST from loopback as `http://<LAN IP>`; no per-app `ORIGIN` is set. nginx also
+lists the ts.net name as a `server_name`. The stock `default_server` site is removed
+on the app guests, so the app vhost is the only server on :80 and its `allow`/`deny`
+(tailscale01 and loopback allowed, everyone else 403) covers every `Host` header.
 
 ## Clients
 
@@ -204,18 +208,19 @@ Live steps are marked ⚠. Each names the `app-https` scenario it answers.
    `https://<name>.<tailnet>.ts.net` URLs, no certificate warning, issuer Let's Encrypt.
    *All five apps open over HTTPS without a warning*; *A device without Tailscale DNS
    does not resolve the names*.
-5. Save a form in each app over HTTPS, and one over `http://<LAN IP>`. *Saving a form
-   works over HTTPS in every app*; *LAN HTTP requests keep their http origin*.
-6. From the LAN open `http://<LAN IP>` of each app: no redirect. *The LAN URLs still
-   open*.
+5. Save a form in each app over HTTPS. *Saving a form works over HTTPS in every
+   app*; *Other peers cannot set the scheme*.
+6. From the LAN, without Tailscale for that request, `curl -sS -o /dev/null -w
+   '%{http_code}' http://<LAN IP>/` and `/healthz` of each app, and once with `-H
+   'Host: other.example'`: all 403. *The LAN URLs answer 403*.
 7. Rerun `tailnet-services.yml` (workstation, or `workflow_dispatch` with playbook
    `tailnet-services`): `changed=0` for `tailscale01`. *A second deploy run reports no
    change*.
 8. Check the certificate expiry from a tailnet device (above). *No certificate
    handling of our own*.
-9. Optional, ⚠ briefly cuts off-LAN access: stop `tailscale01`; the HTTPS names fail,
-   `http://<LAN IP>` works from the LAN; start it again. *tailscale01 down leaves the
-   LAN fallback working*.
+9. Optional, ⚠ briefly cuts off access: stop `tailscale01`; the HTTPS names fail,
+   `http://<LAN IP>` answers 403 from the LAN, SSH to a guest works; start it again.
+   *tailscale01 down leaves the apps unreachable except via SSH*.
 
 After an app's LAN IP changes, update `hosts.auto.tfvars`, merge, and the deploy
 reapplies the services; to reapply without a code change, run `tailnet-services.yml`
@@ -240,18 +245,23 @@ via `workflow_dispatch` (playbook `tailnet-services`).
   (`tailscale serve --service=svc:<name> --https=443 --bg http://<LAN IP>:80`,
   `tailscale serve advertise svc:<name>`), or rerun the playbook.
 - **A ts.net request returns 404 or 405 from nginx**: the app's nginx has no
-  `server_name` for the ts.net name, so the `default_server` answers. Check
-  `nginx_server_aliases` in the app's host_vars and rerun the app playbook.
+  `server_name` for the ts.net name. Check `nginx_server_aliases` in the app's
+  host_vars and rerun the app playbook.
+- **403 from nginx on `http://<LAN IP>`**: expected for every peer except
+  `tailscale01` and loopback. If a ts.net request returns 403 from nginx, check that
+  `192.168.0.230` is in `nginx_trusted_proxy_addresses`.
 - **403 "Cross-site POST form submissions are forbidden"**: the app saw `http` or a
   different host. Check that the request comes from `192.168.0.230` and carries
   `X-Forwarded-Proto: https`, see [Origin check](#origin-check-s4).
-- **`tailscale01` is down**: the HTTPS names stop answering; use `http://<LAN IP>` from
-  the LAN. Off-LAN access also needs `tailscale01`.
+- **`tailscale01` is down**: the HTTPS names stop answering and `http://<LAN IP>` stays
+  403 from the LAN. Break-glass is SSH to the guest. Off-LAN access also needs
+  `tailscale01`.
 
 ## Rollback
 
 Remove the entries from `tailscale_services_services` in
 `ansible/inventory/host_vars/tailscale01/vars.yml` (or set it to `[]`) and merge: the
 deploy removes the services from the Serve config. The nginx alias and scheme rule stay
-and are inert without the Services. The admin-console definitions, grants and
-auto-approvers can stay.
+and are inert without the Services. The HTTP lockdown stays too: to reopen plain HTTP
+on the LAN, set `nginx_restrict_to_trusted_proxies: false` in the app's host_vars and
+rerun its playbook. The admin-console definitions, grants and auto-approvers can stay.
