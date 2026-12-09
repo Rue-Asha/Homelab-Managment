@@ -34,15 +34,27 @@ hosts=(
   "notes-archive01 notes_archive notes-archive"
 )
 
+# render <host> <app role> <ip> [dest name] [extra vars as JSON]
 render() {
-  local h=$1 role=$2 ip=$3
+  local h=$1 role=$2 ip=$3 out=${4:-$1} extra=${5:-\{\}}
   ansible localhost -i localhost, -c local -m ansible.builtin.template \
     -e @ansible/roles/nginx/defaults/main.yml \
     -e @"ansible/roles/$role/defaults/main.yml" \
     -e @"ansible/inventory/host_vars/$h/vars.yml" \
     -e "{\"ansible_facts\":{\"default_ipv4\":{\"address\":\"$ip\"}}}" \
-    -a "src=ansible/roles/nginx/templates/reverse_proxy.conf.j2 dest=$dir/$h.conf" >"$dir/render.$h.log" 2>&1 \
-    || { cat "$dir/render.$h.log"; return 1; }
+    -e "$extra" \
+    -a "src=ansible/roles/nginx/templates/reverse_proxy.conf.j2 dest=$dir/$out.conf" >"$dir/render.$out.log" 2>&1 \
+    || { cat "$dir/render.$out.log"; return 1; }
+}
+
+# the vhost with the role defaults only: no host vars, so the switch is unset
+render_defaults() {
+  ansible localhost -i localhost, -c local -m ansible.builtin.template \
+    -e @ansible/roles/nginx/defaults/main.yml \
+    -e @ansible/roles/life_manager/defaults/main.yml \
+    -e "{\"ansible_facts\":{\"default_ipv4\":{\"address\":\"192.168.0.250\"}}}" \
+    -a "src=ansible/roles/nginx/templates/reverse_proxy.conf.j2 dest=$dir/defaults.conf" >"$dir/render.defaults.log" 2>&1 \
+    || { cat "$dir/render.defaults.log"; return 1; }
 }
 
 render_all() {
@@ -53,7 +65,53 @@ render_all() {
   done
 }
 
-if ! render_all; then
+render_variants() {
+  render life-manager01 life_manager 192.168.0.250 list-override '{"nginx_restrict_to_trusted_proxies":true,"nginx_trusted_proxy_addresses":["10.9.8.7"]}' || return 1
+  render life-manager01 life_manager 192.168.0.250 list-empty '{"nginx_restrict_to_trusted_proxies":true,"nginx_trusted_proxy_addresses":[]}' || return 1
+  render_defaults
+}
+
+# ordered allow/deny evaluator, first match wins, nginx ngx_http_access_module semantics
+cat >"$dir/acl.py" <<'PY'
+import ipaddress, re
+
+def server_level(conf):
+    """Lines of the server block outside any location block."""
+    depth, out, in_server = 0, [], False
+    for line in conf.splitlines():
+        st = line.split("#")[0].strip()
+        if re.match(r"server\s*\{", st):
+            in_server, depth = True, 1
+            continue
+        if not in_server:
+            continue
+        if depth == 1:
+            out.append(st)
+        depth += st.count("{") - st.count("}")
+        if depth == 0:
+            in_server = False
+    return out
+
+def rules(conf):
+    r = []
+    for st in server_level(conf):
+        m = re.fullmatch(r"(allow|deny)\s+(\S+);", st)
+        if m:
+            r.append(m.groups())
+    return r
+
+def allowed(conf, peer):
+    p = ipaddress.ip_address(peer)
+    for verdict, who in rules(conf):
+        if who == "all":
+            return verdict == "allow"
+        n = ipaddress.ip_network(who, strict=False)
+        if p.version == n.version and p in n:
+            return verdict == "allow"
+    return True
+PY
+
+if ! render_all || ! render_variants; then
   echo "FAIL: render the vhosts for the five app hosts"
   failed=1
   exit 1
@@ -70,8 +128,8 @@ for h, svc in svcs.items():
     names = m.group(1).split()
     if names[0] != "192.168.0.250":
         sys.exit(f"{h}: the IP is not the first server_name: {names}")
-    if not any(n.endswith(".home.arpa") for n in names):
-        sys.exit(f"{h}: the home.arpa alias is gone: {names}")
+    if any(n.endswith(".home.arpa") for n in names):
+        sys.exit(f"{h}: a home.arpa name is still a server_name: {names}")
     rx = [n for n in names if n.startswith("~")]
     if len(rx) != 1:
         sys.exit(f"{h}: expected one regex alias, got {names}")
@@ -92,7 +150,7 @@ PY
 
 t_https() {
   local f
-  for f in "$dir"/*.conf; do
+  for f in "$dir"/*01.conf; do
     python3 - "$f" <<'PY' || return 1
 import re, sys
 c = open(sys.argv[1]).read()
@@ -122,7 +180,7 @@ PY
 
 t_lan() {
   local f
-  for f in "$dir"/*.conf; do
+  for f in "$dir"/*01.conf; do
     python3 - "$f" <<'PY' || return 1
 import re, sys
 c = open(sys.argv[1]).read()
@@ -140,7 +198,7 @@ PY
 
 t_plain() {
   local f
-  for f in "$dir"/*.conf; do
+  for f in "$dir"/*01.conf; do
     if rg -n -i 'strict-transport|return\s+30[0-9]|rewrite\s|ssl|listen\s+.*443' "$f"; then
       echo "$f"
       return 1
@@ -148,9 +206,112 @@ t_plain() {
   done
 }
 
+t_allowed() {
+  local f
+  for f in "$dir"/*01.conf; do
+    PYTHONPATH=$dir python3 - "$f" <<'PY' || return 1
+import sys
+from acl import allowed
+c = open(sys.argv[1]).read()
+for peer in ("192.168.0.230", "127.0.0.1", "::1"):
+    if not allowed(c, peer):
+        sys.exit(f"{sys.argv[1]}: {peer} is denied")
+PY
+  done
+}
+
+t_denied() {
+  local f
+  for f in "$dir"/*01.conf; do
+    PYTHONPATH=$dir python3 - "$f" <<'PY' || return 1
+import re, sys
+from acl import allowed, rules
+c = open(sys.argv[1]).read()
+for peer in ("192.168.0.143", "192.168.0.224", "192.168.0.50", "2001:db8::1"):
+    if allowed(c, peer):
+        sys.exit(f"{sys.argv[1]}: {peer} is allowed")
+total = len(re.findall(r"^\s*(?:allow|deny)\s", c, re.M))
+if total != len(rules(c)):
+    sys.exit(f"{sys.argv[1]}: allow/deny lines outside the server level")
+if re.search(r"location\s+\S*healthz", c):
+    sys.exit(f"{sys.argv[1]}: a /healthz location exists")
+PY
+  done
+}
+
+t_foreign_host() {
+  local e h role svc f
+  for e in "${hosts[@]}"; do
+    read -r h role svc <<<"$e"
+    f=$dir/$h.conf
+    python3 - "$h" "$f" <<'PY' || return 1
+import re, sys, yaml
+h, f = sys.argv[1:]
+v = yaml.safe_load(open(f"ansible/inventory/host_vars/{h}/vars.yml"))
+if v.get("nginx_remove_default_site") is not True:
+    sys.exit(f"{h}: nginx_remove_default_site is not true")
+c = open(f).read()
+n = len(re.findall(r"^\s*server\s*\{", c, re.M))
+if n != 1:
+    sys.exit(f"{h}: {n} server blocks, expected 1")
+if re.search(r"default_server|server_name\s+_\s*;", c):
+    sys.exit(f"{h}: a default_server or server_name _ exists")
+PY
+  done
+}
+
+t_list_is_acl() {
+  PYTHONPATH=$dir python3 - "$dir" <<'PY'
+import re, sys
+from acl import allowed, rules
+d = sys.argv[1]
+c = open(f"{d}/list-override.conf").read()
+if not allowed(c, "10.9.8.7"):
+    sys.exit("10.9.8.7 is denied")
+if allowed(c, "192.168.0.230"):
+    sys.exit("192.168.0.230 is still allowed")
+m = re.search(r"map\s+\$remote_addr\s+\$\w+\s*\{(.*?)\}", c, re.S)
+trusted = re.findall(r"^\s*(?!default)(\S+)\s+\$http_x_forwarded_proto;", m.group(1), re.M)
+if trusted != ["10.9.8.7"]:
+    sys.exit(f"the scheme map trusts {trusted}")
+extra = {w for v, w in rules(c) if v == "allow"} - {"10.9.8.7", "127.0.0.1", "::1"}
+if extra:
+    sys.exit(f"allow rules outside the list and loopback: {extra}")
+PY
+}
+
+t_empty_list() {
+  PYTHONPATH=$dir python3 - "$dir" <<'PY'
+import sys
+from acl import allowed
+c = open(f"{sys.argv[1]}/list-empty.conf").read()
+for peer in ("127.0.0.1", "::1"):
+    if not allowed(c, peer):
+        sys.exit(f"{peer} is denied")
+for peer in ("192.168.0.230", "192.168.0.143", "2001:db8::1"):
+    if allowed(c, peer):
+        sys.exit(f"{peer} is allowed")
+PY
+}
+
+t_open_default() {
+  local out
+  out=$(rg -n '^\s*(allow|deny)\b' "$dir/defaults.conf")
+  if [ -n "$out" ]; then
+    echo "$out"
+    return 1
+  fi
+}
+
 check "The vhost answers to the ts.net name" t_alias
 check "Requests via the Service reach the app as https" t_https
-check "LAN HTTP requests keep their http origin" t_lan
+check "Other peers cannot set the scheme" t_lan
 check "The LAN vhost has no redirect and no HSTS" t_plain
+check "Tailscale01 and loopback are allowed" t_allowed
+check "Other LAN peers get 403" t_denied
+check "A foreign Host header does not bypass the deny" t_foreign_host
+check "The allow list is the trusted-proxy list" t_list_is_acl
+check "An empty list allows only loopback" t_empty_list
+check "A host without the switch renders an open vhost" t_open_default
 
 exit "$failed"

@@ -1,0 +1,9 @@
+track: tweak
+live: true
+triage: 'tweak + live — restrict HTTP on the 5 app guests to tailscale01 and loopback via nginx allow/deny, drop the *.home.arpa aliases; modifies the app-https LAN-fallback requirement. Appetite: one evening.'
+base: main
+learnings:
+  - 'U1 builder: reverting a mutation check with `git checkout --` on a still-uncommitted file wiped the real edit; it was restored from a scratch backup. Revert mutations by editing the line back (or commit first), never by checkout. [2026-12-09 · lan-http-lockdown]'
+  - 'Verifier: `scripts/proof.sh --all` prints sensor-level PASS lines only, so scenario coverage needs the sensor scripts run directly for their per-scenario `ok:` lines. [2026-12-09 · lan-http-lockdown]'
+gate1: 2026-12-09
+gate2: 2026-12-09

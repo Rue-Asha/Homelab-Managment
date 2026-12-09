@@ -10,8 +10,9 @@ common_timezone: Europe/Berlin
 nginx_reverse_proxy_enabled: true
 nginx_backend_host: 127.0.0.1
 nginx_backend_port: "{{ rues_arcade_port }}"
+nginx_restrict_to_trusted_proxies: true
+nginx_remove_default_site: true
 nginx_server_aliases:
-  - arcade.home.arpa
   - '~^arcade\.[a-z0-9-]+\.ts\.net$'
 nginx_service_description: "the Rues Arcade web service"
 
