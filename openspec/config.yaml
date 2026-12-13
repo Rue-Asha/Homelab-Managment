@@ -29,6 +29,7 @@ rules:
     - Always include a "Non-Goals" section; it must not be empty.
     - Always include "Done criteria" as a short checklist an outsider could verify.
     - State the "Appetite" in one line (e.g. "one evening"). Exceeding it means renegotiating scope.
+    - 'A tweak proposal may hold only `## Why` (≤ 3 lines + a link to scope.md) and `## What Changes`; the link stands in for Non-Goals, Done criteria and Appetite.'
   specs:
     - Every scenario ends with a line `- **proof:** unit | e2e | manual (<reason>)`.
     - Use `manual` only with a concrete reason (e.g. visual judgement, real hardware).
