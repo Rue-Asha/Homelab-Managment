@@ -107,15 +107,19 @@ Each failing check prints `INVARIANT_VIOLATION: <CODE>`.
   from a terminal, neovim or Claude Code alike. `direnv allow` points
   `core.hooksPath` at it. `git commit --no-verify` skips it, but CI runs the
   same checks before anything merges.
-- **CI** — `.github/workflows/ci.yml` runs `proof.sh --all` on every PR and
-  push to `main`, plus the shared
-  [`Rue-Asha/ci`](https://github.com/Rue-Asha/ci) security baseline (workflow
-  lint, secret scan, dependency review). CI is the authority: `main` only
-  merges with `proof` and every `security-baseline / …` check green. CI never
-  reaches the homelab; only `deploy.yml` does, with credentials that live on
-  the runner. The repo holds no GitHub secrets. Tool versions CI uses are pinned in
-  `ci/requirements.txt` and the workflow; `pip install -r ci/requirements.txt`
-  matches them locally.
+- **CI** — `.github/workflows/ci.yml` runs `proof.sh --all` on every PR to
+  `main`, not on push: merging starts `deploy.yml`, not CI. Alongside it runs the
+  shared [`Rue-Asha/ci`](https://github.com/Rue-Asha/ci) security baseline
+  (workflow lint, secret scan, dependency review). A `pick` job first decides
+  whether `proof` runs on `check01` or on `ubuntu-24.04`; see
+  `docs/check-runner.md`. CI is the authority: `main` only merges with `proof` and
+  every `security-baseline / …` check green. CI never reaches the homelab; only
+  `deploy.yml` does, with credentials that live on the runner. The only GitHub
+  secrets the repo holds are the picker App's `RUNNER_PICKER_APP_ID` and
+  `RUNNER_PICKER_APP_KEY`. Tool versions CI uses are pinned in `ci/toolchain.env`
+  (Terraform, tflint), `ci/requirements.txt` and the workflow;
+  `pip install -r ci/requirements.txt` matches them locally. The CI rollout steps
+  are in `docs/ci-rollout.md`.
 - **Claude Code** — `.claude/settings.json` asks for confirmation before
   `terraform apply`/`destroy`, an `ansible-playbook` run without `--check`,
   and `gh pr merge` / `gh workflow run`, which deploy. `/proof` runs the sensors on

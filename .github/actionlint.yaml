@@ -1,7 +1,7 @@
-# Labels of the repository's self-hosted runners, which actionlint cannot know
-# about. homelab-deploy (runner01) may only be requested by
-# .github/workflows/deploy.yml; homelab-check (check01) by ci.yml.
+# Labels of the repository's self-hosted runners that a workflow here names
+# literally, which actionlint cannot know about. homelab-deploy (runner01) may
+# only be requested by .github/workflows/deploy.yml. ci.yml reaches homelab-check
+# through the picker's output, so that label is not listed.
 self-hosted-runner:
   labels:
     - homelab-deploy
-    - homelab-check

@@ -12,6 +12,12 @@
 - name: Configure the check runner
   hosts: check_runner
   become: true
+  # A bad instance list fails here, before common or egress_firewall touch the host.
+  pre_tasks:
+    - name: Check the instance list
+      ansible.builtin.import_role:
+        name: check_runner
+        tasks_from: instances.yml
   roles:
     - common
     - egress_firewall

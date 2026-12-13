@@ -1,34 +1,63 @@
 # The merge verdict for main. Runs the same scripts/proof.sh the git hook runs,
 # in --all mode, from a clean checkout; this file owns no check list of its own.
 #
-# Runs on check01, the isolated self-hosted runner (docs/check-runner.md); its
-# tools are pinned by ansible/roles/check_runner, not installed here. If check01
-# is down, see "When `check01` is down" in that doc.
+# Runs only on pull requests; merging starts deploy.yml, not this file. The
+# pick job (Rue-Asha/ci) answers with check01 or ubuntu-24.04, and a failed pick
+# still runs proof on hosted. On check01 the tools are the root-owned ones from
+# ansible/roles/check_runner; on hosted, scripts/ci/install-toolchain.sh
+# installs the same pins from ci/toolchain.env. security-baseline is always
+# hosted and does not wait for the pick. If check01 is down, see "When
+# `check01` is down" in docs/check-runner.md.
 #
-# Nothing here reaches the Proxmox node or a guest, and no secret is
-# configured: Terraform initialises without a backend and Ansible only parses
-# and lints.
+# Nothing here reaches the Proxmox node or a guest. The only secrets are the
+# picker App's id and key, read by the pick job: Terraform initialises without
+# a backend and Ansible only parses and lints.
 
 name: ci
 
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # The picker's job reads runs and jobs with actions: read, and a called job
+  # only gets what its caller job grants.
+  pick:
+    uses: Rue-Asha/ci/.github/workflows/picker.yml@86931b404e7264ef6d17b4d0c06db8d60c94572c # v1.3.0
+    permissions:
+      contents: read
+      actions: read
+    secrets:
+      app_id: ${{ secrets.RUNNER_PICKER_APP_ID }}
+      app_private_key: ${{ secrets.RUNNER_PICKER_APP_KEY }}
+
   proof:
     name: proof
-    runs-on: [self-hosted, homelab-check]
+    needs: pick
+    if: ${{ !cancelled() }}
+    runs-on: ${{ fromJSON(needs.pick.outputs.runner || '"ubuntu-24.04"') }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set up Python
+        if: runner.environment == 'github-hosted'
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Install the pinned toolchain
+        if: runner.environment == 'github-hosted'
+        run: scripts/ci/install-toolchain.sh
 
       - name: Install Ansible collections
         run: ansible-galaxy collection install -r ansible/collections/requirements.yml
@@ -53,4 +82,4 @@ jobs:
         run: scripts/proof.sh --all
 
   security-baseline:
-    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@ed47510b066c92029bf55763a95626a3bfcd826f # v1.2.0
+    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@86931b404e7264ef6d17b4d0c06db8d60c94572c # v1.3.0

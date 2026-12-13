@@ -6,9 +6,7 @@ One reusable workflow in the public `Rue-Asha/ci` repo — workflow lint, secret
 scan, dependency review — that every Rue-Asha repo calls pinned by SHA. Its code
 lives in `Rue-Asha/ci`; its spec lives here because that repo is too small to
 carry its own planning. Archived from `ci-homelab`.
-
 ## Requirements
-
 ### Requirement: One shared security baseline
 
 The repo `Rue-Asha/ci` SHALL provide `.github/workflows/security-baseline.yml`,
@@ -53,8 +51,16 @@ a branch or tag, and a dependency-update bot SHALL propose bumps of that SHA.
 ### Requirement: The baseline lints itself
 
 `Rue-Asha/ci` SHALL run its own baseline on every PR, calling it by relative
-path.
+path, and SHALL NOT run it on push to `main`: `self-check.yml` triggers on
+`pull_request` only.
 
 #### Scenario: Breaking change to the baseline
 - **WHEN** a PR to `Rue-Asha/ci` makes `security-baseline.yml` invalid
 - **THEN** that PR's own check is red
+- **proof:** manual (needs a live PR in Rue-Asha/ci)
+
+#### Scenario: Self-check runs on pull requests only
+- **WHEN** `self-check.yml` is read
+- **THEN** its only trigger is `pull_request` to `main`
+- **proof:** unit ("Scenario: Self-check runs on pull requests only" in ci `tests/workflows.sh`)
+

@@ -46,6 +46,9 @@ tailnet_services=0
 life_manager_proton=0
 nginx_reload=0
 app_https=0
+check_runner_instances=0
+github_settings=0
+ci_workflow=0
 for f in "${files[@]}"; do
   case "$f" in
     *.tfstate|*.tfstate.*) tfstate+=("$f") ;;
@@ -74,6 +77,15 @@ for f in "${files[@]}"; do
   esac
   case "$f" in
     ansible/roles/nginx/*|ansible/roles/life_manager/templates/env.j2|ansible/roles/rues_arcade/templates/env.j2|ansible/roles/rues_cooking_hub/templates/env.j2|ansible/roles/creative_archive/templates/env.j2|ansible/roles/notes_archive/templates/env.j2|ansible/inventory/host_vars/life-manager01/*|ansible/inventory/host_vars/rues-arcade01/*|ansible/inventory/host_vars/rues-cooking-hub01/*|ansible/inventory/host_vars/creative-archive01/*|ansible/inventory/host_vars/notes-archive01/*|scripts/tests/app-https.sh) app_https=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/check_runner/*|ansible/inventory/group_vars/check_runner/*|scripts/tests/check-runner-instances.sh) check_runner_instances=1 ;;
+  esac
+  case "$f" in
+    scripts/github-settings.sh|scripts/tests/github-settings.sh|ci/github-settings/*) github_settings=1 ;;
+  esac
+  case "$f" in
+    .github/*|scripts/ci/*|ci/toolchain.env|ci/requirements.txt|scripts/tests/ci-workflow.sh) ci_workflow=1 ;;
   esac
   case "$f" in
     terraform/*) tf_changed=1 ;;
@@ -195,10 +207,22 @@ if [ "$app_https" -eq 1 ]; then
   sensor "app-https fixtures" APP_HTTPS_FIXTURES_FAILED scripts/tests/app-https.sh
 fi
 
+if [ "$check_runner_instances" -eq 1 ]; then
+  sensor "check-runner-instances fixtures" CHECK_RUNNER_INSTANCES_FAILED scripts/tests/check-runner-instances.sh
+fi
+
+if [ "$github_settings" -eq 1 ]; then
+  sensor "github-settings fixtures" GITHUB_SETTINGS_FIXTURES_FAILED scripts/tests/github-settings.sh
+fi
+
+if [ "$ci_workflow" -eq 1 ]; then
+  sensor "ci-workflow fixtures" CI_WORKFLOW_FIXTURES_FAILED scripts/tests/ci-workflow.sh
+fi
+
 sensor "iac-apply-gate goldens" IAC_APPLY_GATE_GOLDENS_FAILED tests/hooks/iac-apply-gate.sh
 
 # The check runner runs PR code, so no deploy credential may be wired into it.
-sensor "check runner role has no deploy credentials" CHECK_RUNNER_HAS_CREDENTIALS sh -c '! git grep -nE "deploy_ed25519|vault_pass|terraform\.env|github_runner_" -- ansible/roles/check_runner ansible/inventory/group_vars/check_runner'
+sensor "check runner role has no deploy credentials" CHECK_RUNNER_HAS_CREDENTIALS sh -c '! git grep -nE "deploy_ed25519|vault_pass|terraform\.env|github_runner_|RUNNER_PICKER_APP" -- ansible/roles/check_runner ansible/inventory/group_vars/check_runner'
 
 # The pre-auth key is prompted, never stored. A real key has a body after its
 # id; the docs' `tskey-auth-…` and the fixture's `tskey-auth-fixture` have none.
