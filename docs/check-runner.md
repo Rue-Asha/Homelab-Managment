@@ -65,15 +65,22 @@ each caller to a full commit SHA. It runs on `[self-hosted, homelab-picker]`,
 checks out nothing from the PR and asks GitHub for the state of all six listed
 repos, not only its own. It counts the busy `homelab-check` runners plus the jobs
 queued for that label in queued and running runs. At or above the limit
-(`max_homelab`, default 2, an optional input callers do not set) it outputs
+(`max_homelab`, default 1, an optional input callers do not set) it outputs
 `"ubuntu-24.04"` with the reason `homelab cap reached: <n>/<max> busy`, so normally
-at most two check suites share the four cores of `check01` (picks within the same
+only one check suite runs on the four cores of `check01` (picks within the same
 jitter window can exceed that). Below the limit the repo's
 own rules apply: its `homelab-check` runner must be online and not busy, and no
 queued or running job of the repo may wait for the label. If everything is good
 it outputs `["self-hosted","homelab-check"]`, otherwise `"ubuntu-24.04"`. A
-value of `max_homelab` that is not a whole number of 1 to 999 counts as 2, with
+value of `max_homelab` that is not a whole number of 1 to 999 counts as 1, with
 a note in the summary.
+
+The default is 1 because two full e2e suites at once overloaded the four cores:
+on 2026-12-13 Life-Manager #63 and Notes-Archive #18 were picked 5 s apart under
+the old cap of 2, both timed out, and each passed alone. A caller can still raise
+the limit with `with: max_homelab: '2'`. At the default, the calling repo's own
+busy runner or own queued job already counts toward the cap, so the summary shows
+`homelab cap reached: 1/1 busy` instead of the own-rule reasons.
 
 Picks in different repos run on different picker runners, so two can count at the
 same moment, and a pick's check job only gets the `homelab-check` label after its
@@ -107,7 +114,7 @@ The callers use the result like this (`ci.yml` of each repo, `nightly.yml` of th
 apps):
 
     pick:
-      uses: Rue-Asha/ci/.github/workflows/picker.yml@<40-hex SHA> # v1.4.0
+      uses: Rue-Asha/ci/.github/workflows/picker.yml@<40-hex SHA> # v1.4.1
       permissions:
         contents: read
         actions: read
@@ -268,7 +275,7 @@ every merge in every listed repo until each one is switched.
 
     pick:
       if: false
-      uses: Rue-Asha/ci/.github/workflows/picker.yml@<unchanged SHA> # v1.4.0
+      uses: Rue-Asha/ci/.github/workflows/picker.yml@<unchanged SHA> # v1.4.1
 
 A skipped `pick` has no output, so the check jobs (`needs: pick` with
 `if: ${{ !cancelled() }}`) take the fallback `"ubuntu-24.04"` and run hosted. The
