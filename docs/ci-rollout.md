@@ -105,8 +105,13 @@ not apply. Run `check` again; it must exit 0.
        SHA=$(gh api repos/Rue-Asha/ci/commits/v1.3.0 --jq .sha)
        sed -i -E "s,(Rue-Asha/ci/\.github/workflows/(picker|security-baseline)\.yml)@[0-9a-f]{40} # v1\.[0-9]+\.[0-9]+,\1@${SHA} # v1.3.0," .github/workflows/*.yml
 
-2. Dry run of the role, changes nothing (fine without asking):
+2. Dry run of the role, changes nothing (fine without asking). From a worktree,
+   Ansible only finds its config and inventory after
+   `export ANSIBLE_CONFIG=$PWD/ansible/ansible.cfg` and `scripts/fetch-inventory.sh`
+   (it pulls `ansible/inventory/00-terraform.yml` from runner01):
 
+       export ANSIBLE_CONFIG=$PWD/ansible/ansible.cfg
+       scripts/fetch-inventory.sh
        ansible-playbook ansible/playbooks/01_BASE_CONFIGURATION/check_runner.yml --check | cat
 
 3. ⚠ C-1 The real run, from the Homelab worktree against `check01`. It mints
@@ -115,6 +120,10 @@ not apply. Run `check` again; it must exit 0.
    all six repos:
 
        ansible-playbook ansible/playbooks/01_BASE_CONFIGURATION/check_runner.yml | cat
+
+   Same `ANSIBLE_CONFIG` and inventory as in step 2. The run takes about 10
+   minutes, mostly registering and starting the twelve runners, so a quiet
+   terminal is not a hang.
 
 4. Confirm both runners of every repo are online (GET). Each repo lists
    `check01-<slug>` with `homelab-check` and `check01-<slug>-picker` with
@@ -196,8 +205,11 @@ by hand, or read from the repos' ruleset history in the GitHub UI.
 ⚠ F-1 One tag per app, one at a time, after that app's PR is merged. Each tag
 starts a release run that builds, smokes and publishes the tarball and opens a
 bump PR in Homelab-Managment; that PR auto-merges and `deploy.yml` deploys the app
-to production. Ask Rue for each tag (scope `repo` and `workflow`). In a checkout of
-the app:
+to production. Each bump normally is its own PR with auto-merge; the five bump PRs of
+this rollout were collected into one (#102) as a one-off. Do not repeat that. Tag
+apps a few minutes apart, because `check01` has 4 cores and the PR runs of
+several apps at once slow each other down. Ask Rue for each tag (scope `repo` and
+`workflow`). In a checkout of the app:
 
     git fetch origin
     git tag v<new version> origin/main
