@@ -41,12 +41,14 @@
   loop_control:
     label: "{{ item['unit'] }}"
 
-# Dropping a repo only stops its runner. Deleting the GitHub registration and
+# Dropping a repo only stops its runners. Deleting the GitHub registration and
 # the user is a deliberate step (docs/check-runner.md).
 - name: Find units of instances no longer listed
   ansible.builtin.find:
     paths: /etc/systemd/system
-    patterns: check-runner-*.service
+    patterns:
+      - check-runner-*.service
+      - check-picker-*.service
   register: check_runner_unit_files
 
 - name: Stop and disable runners no longer listed

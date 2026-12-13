@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT-0
 ---
 # --- Instances ---
-# One runner per repository, each under its own user (check-runner-<slug>) with
+# Two runners per repository (check and picker), each under its own user
+# (check-runner-<slug>, check-picker-<slug>) with
 # no sudo: PR code runs as that user, and the egress firewall only holds while
 # nothing in a job can become root. Entries carry only `repo`; everything else
 # is derived in preflight.yml. Set in group_vars/check_runner.
@@ -13,8 +14,12 @@ check_runner_repos: []
 check_runner_port_base: 4173
 
 # Repository runners on this account only; the registration token is minted on
-# the controller per run and never stored. Every instance wears the same label.
+# the controller per run and never stored. Check instances wear `check_runner_labels`, picker instances the picker labels.
 check_runner_labels: [homelab-check]
+
+# Each repo also gets a picker instance (user check-picker-<slug>) that only
+# runs the runner-picker workflow; no instance carries both labels.
+check_runner_picker_labels: [homelab-picker]
 
 # --- Runner release (self-update is disabled, so this pin holds) ---
 check_runner_version: 2.337.0
@@ -23,13 +28,15 @@ check_runner_archive: "actions-runner-linux-x64-{{ check_runner_version }}.tar.g
 check_runner_url: "https://github.com/actions/runner/releases/download/v{{ check_runner_version }}/{{ check_runner_archive }}"
 
 # --- Toolchain for proof.sh, root-owned so a job cannot replace it ---
-# Keep terraform in step with the deploy runner's pin: CI validates the same
-# configuration that runner applies.
-check_runner_terraform_version: 1.15.9
-check_runner_terraform_sha256: 76edd0b22d2f27d3d2e097cd793209646f719cf60f02ff3af626b07361137da1
+# Terraform and tflint pins live in ci/toolchain.env, which the hosted proof job
+# installs from too. Keep terraform in step with the deploy runner's pin: CI
+# validates the same configuration that runner applies.
+check_runner_toolchain_file: "{{ role_path }}/../../../ci/toolchain.env"
+check_runner_terraform_version: "{{ lookup('ansible.builtin.ini', 'TERRAFORM_VERSION type=properties file=' ~ check_runner_toolchain_file) }}"
+check_runner_terraform_sha256: "{{ lookup('ansible.builtin.ini', 'TERRAFORM_SHA256 type=properties file=' ~ check_runner_toolchain_file) }}"
 check_runner_terraform_url: "https://releases.hashicorp.com/terraform/{{ check_runner_terraform_version }}/terraform_{{ check_runner_terraform_version }}_linux_amd64.zip"
-check_runner_tflint_version: 0.64.0
-check_runner_tflint_sha256: cca9d13e2e1d7a2c627af60ff899a3c9b74212899416aeb96ec764d2ef954537
+check_runner_tflint_version: "{{ lookup('ansible.builtin.ini', 'TFLINT_VERSION type=properties file=' ~ check_runner_toolchain_file) }}"
+check_runner_tflint_sha256: "{{ lookup('ansible.builtin.ini', 'TFLINT_SHA256 type=properties file=' ~ check_runner_toolchain_file) }}"
 check_runner_tflint_url: "https://github.com/terraform-linters/tflint/releases/download/v{{ check_runner_tflint_version }}/tflint_linux_amd64.zip"
 
 # ansible-core, ansible-lint and checkov exactly as CI pins them.
@@ -38,8 +45,10 @@ check_runner_python_requirements: >-
   {{ lookup('ansible.builtin.file', role_path ~ '/../../../ci/requirements.txt').splitlines()
      | select('match', '^[A-Za-z]') | list }}
 check_runner_packages:
+  # The picker's pick-runner.sh (Rue-Asha/ci) calls the REST API with it; there is no gh here.
+  - curl
   - git
-  # proof.sh's fixture tests read plans and diffs with it.
+  # proof.sh's fixture tests and pick-runner.sh read JSON with it.
   - jq
   - python3-venv
   # The pip module imports packaging on the system Python before it creates the venv.

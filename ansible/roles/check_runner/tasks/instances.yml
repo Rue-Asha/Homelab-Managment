@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Derive a check and a picker instance per listed repository
+  ansible.builtin.set_fact:
+    check_runner_instances: >-
+      {%- set out = [] -%}
+      {%- for entry in check_runner_repos -%}
+      {%- set index = loop.index0 -%}
+      {%- set repo_name = entry['repo'] | basename -%}
+      {%- set repo_slug = repo_name | lower -%}
+      {%- set _ = out.append({
+            'kind': 'check',
+            'repo': entry['repo'],
+            'slug': repo_slug,
+            'user': 'check-runner-' ~ repo_slug,
+            'home': '/home/check-runner-' ~ repo_slug,
+            'dir': '/home/check-runner-' ~ repo_slug ~ '/actions-runner',
+            'unit': 'check-runner-' ~ repo_slug,
+            'name': inventory_hostname ~ '-' ~ repo_slug,
+            'labels': check_runner_labels,
+            'port': check_runner_port_base | int + index,
+            'hook': check_runner_hook_dir ~ '/' ~ repo_slug ~ '-job-started.sh',
+            'workspace': '/home/check-runner-' ~ repo_slug ~ '/actions-runner/_work/' ~ repo_name ~ '/' ~ repo_name
+          }) -%}
+      {%- set _ = out.append({
+            'kind': 'picker',
+            'repo': entry['repo'],
+            'slug': repo_slug ~ '-picker',
+            'user': 'check-picker-' ~ repo_slug,
+            'home': '/home/check-picker-' ~ repo_slug,
+            'dir': '/home/check-picker-' ~ repo_slug ~ '/actions-runner',
+            'unit': 'check-picker-' ~ repo_slug,
+            'name': inventory_hostname ~ '-' ~ repo_slug ~ '-picker',
+            'labels': check_runner_picker_labels,
+            'hook': check_runner_hook_dir ~ '/' ~ repo_slug ~ '-picker-job-started.sh',
+            'workspace': '/home/check-picker-' ~ repo_slug ~ '/actions-runner/_work/' ~ repo_name ~ '/' ~ repo_name
+          }) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Assert the instance list is usable
+  ansible.builtin.assert:
+    that:
+      - check_runner_repos | length > 0
+      - check_runner_repos | map(attribute='repo') | select('match', '^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$') | list | length == check_runner_repos | length
+    fail_msg: >-
+      check_runner_repos must be a non-empty list of {repo: owner/name} entries.
+
+- name: Assert no two entries share an instance
+  ansible.builtin.assert:
+    that:
+      - check_runner_instances | map(attribute=item) | unique | list | length == check_runner_instances | length
+    fail_msg: >-
+      Two check_runner_repos entries share an instance: {{ item }} is not
+      unique across the derived check and picker instances (repo names are
+      compared case-insensitively, and 'x' plus 'x-picker' collide).
+  loop: [user, unit, name, hook, slug]

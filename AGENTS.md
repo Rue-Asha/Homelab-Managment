@@ -160,16 +160,21 @@ commands that deploy: `gh pr merge`, `gh workflow run`, and `gh api`
 merge/dispatch calls.
 
 CI (`.github/workflows/ci.yml`) runs `proof.sh --all` plus the shared
-`Rue-Asha/ci` security baseline on every PR and is the merge authority for
-`main`. A new check goes into `proof.sh`, never into the workflow. Merging
-then deploys (`.github/workflows/deploy.yml`), so `main` must be green and up
-to date before a merge.
+`Rue-Asha/ci` security baseline on every PR (not on push) and is the merge
+authority for `main`. A `pick` job (`Rue-Asha/ci` picker, on `check01`) chooses
+`check01` or `ubuntu-24.04` for `proof`; the baseline always runs hosted. If
+`check01` is down, see `docs/check-runner.md`; the rollout steps are in
+`docs/ci-rollout.md`. A new check goes into `proof.sh`, never into the
+workflow. Merging then deploys (`.github/workflows/deploy.yml`), so `main` must
+be green and up to date before a merge.
 
 Repo-wide (`proof.sh`):
 
 - `scripts/checks/workflow-triggers.py` — no workflow may pair an untrusted
   trigger (`pull_request`, `pull_request_target`, `issues`, `issue_comment`,
-  `discussion*`, `fork`, `watch`, `workflow_run`) with a `self-hosted` runner
+  `discussion*`, `fork`, `watch`, `workflow_run`) with a `self-hosted` runner,
+  except `[self-hosted, homelab-check]` and the pinned picker's answer
+  (`needs.pick.outputs.runner`)
 - `scripts/checks/collection-pins.py` — every collection in
   `ansible/collections/requirements.yml` pinned to an exact version
 - `scripts/tests/deploy-targets.sh` — fixture tests for the change-to-playbook
@@ -209,13 +214,19 @@ Tickets for this repo follow the contract in [Rue-Asha/.github](https://github.c
 - Before changing rues-cooking-hub, read openspec/specs/rues-cooking-hub/spec.md.
 - Before changing creative-archive, read openspec/specs/creative-archive/spec.md.
 - Before changing notes-archive, read openspec/specs/notes-archive/spec.md.
+- Before changing runner-picker, read openspec/specs/runner-picker/spec.md.
+- Before changing github-repo-settings, read openspec/specs/github-repo-settings/spec.md.
+- Before changing ci-fleet, read openspec/specs/ci-fleet/spec.md.
+- Before changing app-release, read openspec/specs/app-release/spec.md.
+- Before changing ci-pipeline, read openspec/specs/ci-pipeline/spec.md.
+- Before changing ci-security-baseline, read openspec/specs/ci-security-baseline/spec.md.
 
 ---
 
 ## Learnings
 
 - **Fixture tests that run git** → unset `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE` first. (weil: the pre-commit hook leaks them, fixture commits landed on the real branch and core.bare flipped to true in the main repo) [2026-10-05 · add-pihole]
-- **`terraform validate` / `tflint` fail in agent shells, or `proof.sh --all` is SIGKILLed (exit 137)** → in the primary checkout `command rm -rf` the ignored `.terraform` cache before *each* proof run, set `TMPDIR` to a short path (`/tmp/claude-1001/t`), never the long scratchpad path, and run `--all` only via `run_in_background`; restore the rewritten `.terraform.lock.hcl` with `git checkout --` afterwards and never stage it; in a flow worktree never delete `.terraform` (init needs network): copy `.terraform/providers` and `.terraform/modules/modules.json` from the primary checkout before the first proof, and expect the sensor count to vary with cache state (28 warm, 29 cold). (weil: proof's init rewrites `.terraform.lock.hcl` and a stale provider cache fails validate, a worktree with the cache deleted hit TERRAFORM_VALIDATE_FAILED on an empty providers dir, a 98-char TMPDIR overflows terraform's go-plugin unix socket, and foreground full runs were killed with 137 three times) [2026-10-05 · deploy-new-guests, auto-version-bump] [2026-10-11 · sqlite-backups] [2026-10-18 · add-tailscale-subnet-router] [2026-10-19 · life-manager-proton]
+- **`terraform validate` / `tflint` fail in agent shells, or `proof.sh --all` is SIGKILLed (exit 137)** → in the primary checkout `command rm -rf` the ignored `.terraform` cache before *each* proof run, set `TMPDIR` to a short path (`/tmp/claude-1001/t`), never the long scratchpad path, and run `--all` only via `run_in_background`; restore the rewritten `.terraform.lock.hcl` with `git checkout --` afterwards and never stage it; in a flow worktree never delete `.terraform` (init needs network): copy `.terraform/providers` and `.terraform/modules/modules.json` from the primary checkout right when the worktree is created (before any proof), and expect the sensor count to vary with cache state (28 warm, 29 cold). (weil: proof's init rewrites `.terraform.lock.hcl` and a stale provider cache fails validate, a worktree with the cache deleted hit TERRAFORM_VALIDATE_FAILED on an empty providers dir, a 98-char TMPDIR overflows terraform's go-plugin unix socket, and foreground full runs were killed with 137 three times) [2026-10-05 · deploy-new-guests, auto-version-bump] [2026-10-11 · sqlite-backups] [2026-10-18 · add-tailscale-subnet-router] [2026-10-19 · life-manager-proton] [2026-12-13 · ci-overhaul]
 - **`ansible-inventory` called from a script in a bash pipe** → run it via python `subprocess` with captured stderr. (weil: Ansible aborts with "requires blocking IO" when the caller's stderr is non-blocking; fixtures that redirect stderr don't catch it) [2026-10-05 · deploy-new-guests]
 - **Inventory fixtures for `deploy-targets`** → mirror the group shape `terraform/environments/homelab/ansible.tf` renders, never a hand-simplified tree. (weil: the simplified fixture hid a real bug review found) [2026-10-05 · deploy-new-guests]
 - **Ansible assert with a user-facing `fail_msg`** → no `no_log` on it. (weil: no_log censors the failed result including fail_msg, so the operator sees "censored" instead of which variable is missing) [2026-10-05 · add-pihole]

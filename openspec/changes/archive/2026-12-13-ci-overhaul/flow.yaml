@@ -1,0 +1,22 @@
+track: feature
+triage: 'feature + live — CI overhaul across 9 Rue-Asha repos: rulesets, release build in release.yml, homelab-first runner picker, container checks, dependabot security-only. Appetite: 3-4 sessions, staged rollout'
+gate0: 2026-12-12
+gate1: 2026-12-12
+gate2: 2026-12-13
+base: main
+repos: [Creative-Archive, Life-Manager, Notes-Archive, Rues-Arcade, Rues-Cooking-Hub, Design-System, Homelab-Managment, ci, .github]
+live: true
+learnings:
+  - 'explorer: an Explore agent skipped the graphify query rule and read sources directly (ci-overhaul explore)'
+  - 'planner: ci and Design-System had no ## Harness, units add one; Notes-Archive Harness said ship ask / release none despite release.yml and tags'
+  - 'planner: openspec validate must run from the worktree root, else Unknown item'
+  - 'builder: Homelab proof.sh --all runs terraform init and rewrites terraform/environments/homelab/.terraform.lock.hcl; revert it before commit/merge'
+  - 'orchestrator: builder briefs said ending with the attribution trailer but gave none; name the trailer literally'
+  - 'orchestrator: U6 check silently skipped .github (glob skipped dotfiles); the live GET-only check run caught it'
+  - 'builder: docs/README prose edits skipped the humanizer + clean-user-facing-text pass; brief it or run one pass before Gate 2'
+  - 'builder: U15 ran proof once at the end instead of per task; U13/U17 piped proof through tail without pipefail (exit 141) and committed'
+  - 'orchestrator: Homelab worktree proof --all failed TERRAFORM_VALIDATE_FAILED until .terraform/providers was copied from the primary checkout (AGENTS learning); do it right after worktree creation'
+  - 'builder: U17 spotted that callers of a reusable workflow needing actions: read must grant it on the calling job; brief the picker contract with the caller permissions'
+  - 'orchestrator: decided the exact Node pin (22.24.0) in the main session so 5 runner units ran in parallel instead of serial on U13'
+  - 'verify: fresh reviewers found 3 blocking bugs (caller permissions for a reusable workflow, gh missing on the runner host, stale pin) with all proofs green; unit tests that stub the CLI cannot catch missing host binaries'
+ship_note: 'Stages A (App, secrets, security, fork approval) and E (rulesets) done by Rue by hand 2026-12-13; github-settings.sh check exit 0, picker secrets in the 6 runner repos'

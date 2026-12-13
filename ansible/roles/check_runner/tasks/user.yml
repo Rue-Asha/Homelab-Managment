@@ -11,7 +11,7 @@
   loop_control:
     label: "{{ item['user'] }}"
 
-# Another instance's user must not be able to read this one's runner or cache.
+# No other instance's user, check or picker, may read this one's runner or cache.
 - name: Keep each instance home private
   ansible.builtin.file:
     path: "{{ item['home'] }}"

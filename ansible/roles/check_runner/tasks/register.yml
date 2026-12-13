@@ -51,7 +51,7 @@
       - --name
       - "{{ item['item']['name'] }}"
       - --labels
-      - "{{ check_runner_labels | join(',') }}"
+      - "{{ item['item']['labels'] | join(',') }}"
       - --work
       - _work
     chdir: "{{ item['item']['dir'] }}"
