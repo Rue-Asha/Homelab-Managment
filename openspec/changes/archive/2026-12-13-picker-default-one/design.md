@@ -1,0 +1,8 @@
+## Context
+
+The code is the picker in Rue-Asha/ci; this repo holds the spec and docs. The logic from picker-global-cap (D1–D5 of its design) is unchanged; only the default limit moves from 2 to 1.
+
+## Decisions
+
+- **D1 The own rules sit behind the cap at the default.** A busy `homelab-check` runner of the calling repo, and a job of the calling repo queued for the label, both count toward n. At the default 1 they therefore reach the cap before the own rules run, and the reason becomes `homelab cap reached: 1/1 busy` instead of `homelab runner <name> is busy` or `job <name> of run <id> is queued for homelab-check`. The output is still `"ubuntu-24.04"`. The scenario "At the default the own busy runner or queued job reaches the cap" pins this. The existing scenarios that need the own reasons say "and the cap is not reached" or name "the limit 2", so their spec text stays and their tests pass `MAX_HOMELAB=2`: "A busy runner sends the job to hosted", "A queued job for the label sends the job to hosted", "The cap is reached", "One below the cap the own rules decide", "A running job is not counted twice", "Every call uses the App token", "A re-check that reaches the cap sends the job to hosted", "A re-check below the cap keeps the homelab pick". Their fixtures stay as they are; only the `run` line gains `MAX_HOMELAB=2`. Same-repo "Two PRs at once" still ends hosted, now with the cap reason.
+- **D2 Life-Manager is a new PR.** Of the seven repin PRs, Life-Manager #63 was merged on v1.4.0 before this change. Its move to v1.4.1 is a new PR from `main` (`chore/repin-ci-v1.4.1`, confirmed by Rue at the gate); the other six branches (`chore/repin-ci-v1.4.0`) are updated in place and keep their PR numbers.
