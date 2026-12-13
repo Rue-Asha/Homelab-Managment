@@ -30,7 +30,7 @@ jobs:
   # The picker's job reads runs and jobs with actions: read, and a called job
   # only gets what its caller job grants.
   pick:
-    uses: Rue-Asha/ci/.github/workflows/picker.yml@86931b404e7264ef6d17b4d0c06db8d60c94572c # v1.3.0
+    uses: Rue-Asha/ci/.github/workflows/picker.yml@071527fc630cd6f69523faecc875153526222a04 # v1.4.0
     permissions:
       contents: read
       actions: read
@@ -82,4 +82,4 @@ jobs:
         run: scripts/proof.sh --all
 
   security-baseline:
-    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@86931b404e7264ef6d17b4d0c06db8d60c94572c # v1.3.0
+    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@071527fc630cd6f69523faecc875153526222a04 # v1.4.0
