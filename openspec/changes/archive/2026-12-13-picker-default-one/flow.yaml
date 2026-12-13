@@ -1,0 +1,10 @@
+track: tweak
+live: true
+triage: "tweak + live — default of max_homelab 2 → 1 in the runner picker (ci v1.4.1), specs/docs in Homelab, then retarget the seven open repin PRs. Appetite: one session."
+base: main
+gate1: 2026-12-13
+learnings:
+  - "Changing the default of a counted limit → every existing test that named the old limit needs its limit set explicitly (own repo's busy runner or queued job already counts toward n), and a default-1 counterpart must exist (weil: eight tests needed MAX_HOMELAB=2 and a reviewer had to confirm each still pinned its THEN) [2026-12-13 · picker-default-one]"
+  - "Tests on a YAML input default → compare the type as well as the value (weil: `default: 1` passed a test that asked for the string '1') [2026-12-13 · picker-default-one]"
+  - "A cap chosen by estimate ('2?') for jobs that share one host → state the measured load per job in explore, or test two jobs at once before the rollout (weil: two concurrent e2e suites on 4 cores timed out on 2026-12-13, each passed alone) [2026-12-13 · picker-default-one]"
+gate2: 2026-12-13

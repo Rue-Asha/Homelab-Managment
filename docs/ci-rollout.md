@@ -291,6 +291,61 @@ Rollback: repin the callers to v1.3.0 (revert the repin PRs), or remove Actions:
 read from the App, which sends every pick to hosted. The cap itself has no switch
 besides the input `max_homelab`.
 
+## picker-default-one rollout
+
+The change `picker-default-one` makes `max_homelab` default to 1 in
+`Rue-Asha/ci` (v1.4.1): the two e2e suites that ran at once after the v1.4.0
+repin (Life-Manager #63 and Notes-Archive #18, picked 5 s apart) both timed out
+and each passed alone. The section "picker-global-cap rollout" above stays as
+history. Every **⚠** step changes live GitHub state or leaves the machine: ask Rue
+first, one line per step, and wait for the answer. Run them in order.
+
+1. **⚠ R-1 Tag v1.4.1.** Ask Rue, after the `Rue-Asha/ci` PR is merged. In a clone
+   of `Rue-Asha/ci`:
+
+       git fetch origin
+       git tag -a v1.4.1 -m "v1.4.1: runner picker defaults max_homelab to 1" <merge commit>
+       git push origin v1.4.1
+       gh api repos/Rue-Asha/ci/commits/v1.4.1 --jq .sha
+
+   Push only that tag. The printed SHA is the pin in the next step.
+2. **⚠ R-2 Move each repin to v1.4.1, one repo at a time.** Ask Rue before each
+   repo. Wait for its CI before the next, because the cap of 1 normally lets only one CI run use
+   `check01`. Every PR changes the picker and baseline pins to the v1.4.1 SHA with
+   the comment `# v1.4.1`:
+
+       SHA=$(gh api repos/Rue-Asha/ci/commits/v1.4.1 --jq .sha)
+       sed -i -E "s,(Rue-Asha/ci/\.github/workflows/(picker|security-baseline)\.yml)@[0-9a-f]{40} # v1\.[0-9]+\.[0-9]+,\1@${SHA} # v1.4.1," <the files below>
+
+   - Creative-Archive #23, Notes-Archive #18, Rues-Arcade #66, Rues-Cooking-Hub
+     #19: update the open `chore/repin-ci-v1.4.0` branch in place, in
+     `.github/workflows/ci.yml`, `.github/workflows/nightly.yml` and
+     `scripts/workflows.test.ts`, plus the spec that names the pin
+     (`openspec/specs/release/spec.md` in Creative-Archive and Rues-Cooking-Hub).
+   - Homelab-Managment #105: `.github/workflows/ci.yml` (lines 33 and 85) and
+     `scripts/tests/ci-workflow.sh` (line 57), on its `chore/repin-ci-v1.4.0`
+     branch.
+   - Design-System #14: `.github/workflows/ci.yml` line 28 (`security-baseline`
+     only, no picker, no test pins it), on its `chore/repin-ci-v1.4.0` branch.
+   - Life-Manager: #63 was already merged on v1.4.0, so `main` pins v1.4.0. Open a
+     new repin PR from `main` (branch `chore/repin-ci-v1.4.1`, confirmed by Rue at
+     the gate) that changes the four files `.github/workflows/ci.yml`,
+     `.github/workflows/nightly.yml`, `scripts/workflows.test.ts` and
+     `openspec/specs/ci-pipeline/spec.md`.
+
+   The `bump-pin.yml` pins in every app's `release.yml` are release pins, not
+   picker pins. They stay untouched: no repin PR changes `release.yml`.
+3. **⚠ R-3 Merge.** Rue merges each PR when its CI is green.
+4. **R-4 Observe.** With `check01` otherwise idle and `max_homelab` at its default,
+   open two PRs in different repos at the same time. Usually only 1 check job lands
+   on `check01`, and the other pick's `pick / pick` summary reads
+   `runner: "ubuntu-24.04" — homelab cap reached: 1/1 busy` (or the re-check
+   form). A same-window pair that both land on `check01` is not a failure: picks
+   within the same jitter window can exceed the limit.
+
+Rollback: a caller passes `with: max_homelab: '2'` to `picker.yml`, or the callers
+repin to v1.4.0.
+
 ## Rollback
 
 - A repo's PR: revert it in that repo.
@@ -329,10 +384,10 @@ stated.
 ### The picker cap (runner-picker, picker-global-cap)
 
 - **Two PRs in different repos at once:** after the rollout, open PRs in two repos
-  at the same moment with `check01` otherwise idle. Usually at most 2 of their
-  check jobs run on `check01`, and each rejected pick's summary reads
+  at the same moment with `check01` otherwise idle. Usually only 1 of their check
+  jobs runs on `check01`, and each rejected pick's summary reads
   `homelab cap reached: …`. Picks that start within the same jitter window (0 to
-  15 s) can still exceed the limit, so a third job on `check01` is possible and not
+  15 s) can still exceed the limit, so a second job on `check01` is possible and not
   a failure: the cap narrows the window, it is not a hard limit:
 
       gh api repos/Rue-Asha/<repo>/actions/runs/<run id>/jobs --jq '.jobs[] | "\(.name) \(.runner_name)"'

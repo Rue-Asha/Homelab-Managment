@@ -142,13 +142,16 @@ These are choices the team has made that differ from defaults or are worth keepi
 ---
 
 ## Harness
-- proof: `scripts/proof.sh --all`
+- proof: `scripts/proof.sh --branch`
+- proof-full: `scripts/proof.sh --all`
+- proof-full-skip: `docs/*, openspec/*, README.md`
 - ship: pr
 
 ## Before committing
 
 `scripts/proof.sh` (or `/proof`) runs every check below that applies to the
-staged files; `--all` covers the whole repo. The commit gate is the git hook
+staged files; `--branch` covers what the branch changed since the merge base
+with `origin/main` (committed, working tree and untracked), `--all` the whole repo. The commit gate is the git hook
 `.githooks/pre-commit` (enabled by `.envrc`): it runs `proof.sh --staged` on
 every commit, Rue's and the agent's, and aborts on any `INVARIANT_VIOLATION`.
 Don't pass `--no-verify`; fix the violation instead — CI runs the same checks

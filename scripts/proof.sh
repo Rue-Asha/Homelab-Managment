@@ -4,6 +4,8 @@
 # /proof command, and humans. Never contacts the Proxmox node or a guest.
 #
 #   scripts/proof.sh [--staged]   files in the git index (default)
+#   scripts/proof.sh --branch     files changed since the merge base with origin/main
+#                                 (committed, working tree, untracked)
 #   scripts/proof.sh --all        every tracked file
 
 set -uo pipefail
@@ -19,11 +21,22 @@ mode=staged
 case "${1:---staged}" in
   --staged) ;;
   --all) mode=all ;;
-  *) echo "usage: scripts/proof.sh [--staged|--all]" >&2; exit 64 ;;
+  --branch) mode=branch ;;
+  *) echo "usage: scripts/proof.sh [--staged|--branch|--all]" >&2; exit 64 ;;
 esac
 
 if [ "$mode" = all ]; then
   mapfile -t files < <(git ls-files)
+elif [ "$mode" = branch ]; then
+  base=$(git merge-base origin/main HEAD) || exit 1
+  mapfile -t files < <({
+    git diff --name-only --diff-filter=ACMR "$base"
+    git ls-files --others --exclude-standard
+  } | sort -u)
+  if [ "${#files[@]}" -eq 0 ]; then
+    echo "proof: nothing to check"
+    exit 0
+  fi
 else
   mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR)
 fi
@@ -49,6 +62,7 @@ app_https=0
 check_runner_instances=0
 github_settings=0
 ci_workflow=0
+proof_branch=0
 for f in "${files[@]}"; do
   case "$f" in
     *.tfstate|*.tfstate.*) tfstate+=("$f") ;;
@@ -86,6 +100,9 @@ for f in "${files[@]}"; do
   esac
   case "$f" in
     .github/*|scripts/ci/*|ci/toolchain.env|ci/requirements.txt|scripts/tests/ci-workflow.sh) ci_workflow=1 ;;
+  esac
+  case "$f" in
+    scripts/proof.sh|scripts/tests/proof-branch.sh) proof_branch=1 ;;
   esac
   case "$f" in
     terraform/*) tf_changed=1 ;;
@@ -217,6 +234,10 @@ fi
 
 if [ "$ci_workflow" -eq 1 ]; then
   sensor "ci-workflow fixtures" CI_WORKFLOW_FIXTURES_FAILED scripts/tests/ci-workflow.sh
+fi
+
+if [ "$proof_branch" -eq 1 ]; then
+  sensor "proof-branch fixtures" PROOF_BRANCH_FIXTURES_FAILED scripts/tests/proof-branch.sh
 fi
 
 sensor "iac-apply-gate goldens" IAC_APPLY_GATE_GOLDENS_FAILED tests/hooks/iac-apply-gate.sh
