@@ -58,8 +58,8 @@ A GitHub App used only by the picker SHALL exist with the repository permissions
 
 #### Scenario: Two PRs at once
 - **WHEN** two PRs in the same repo start their runs at the same time with the homelab runner idle
-- **THEN** their pick jobs run one after another on the single `homelab-picker` runner, the first outputs `["self-hosted","homelab-check"]`, and the second sees the first run's queued or running check job and outputs `"ubuntu-24.04"`
-- **proof:** manual (two live PRs after rollout; the queued-job branch is the unit "Scenario: A queued job for the label sends the job to hosted")
+- **THEN** their pick jobs run one after another on the single `homelab-picker` runner, the first outputs `["self-hosted","homelab-check"]`, and the second sees the first run's queued or running check job, which at the default limit of 1 already reaches the cap, and outputs `"ubuntu-24.04"` with the summary reason `homelab cap reached: 1/1 busy`
+- **proof:** manual (two live PRs after rollout, R-4); unit ("Scenario: At the default the own busy runner or queued job reaches the cap" in `tests/pick-runner.sh`)
 
 #### Scenario: The picker never checks out PR code
 - **WHEN** `picker.yml` is read
@@ -73,12 +73,17 @@ A GitHub App used only by the picker SHALL exist with the repository permissions
 
 ### Requirement: Callers use the pick result for checks and never for releases
 
-Every caller SHALL run the picker as job `pick` (`uses: Rue-Asha/ci/.github/workflows/picker.yml@<full SHA> # v1.4.0`, secrets `app_id: ${{ secrets.RUNNER_PICKER_APP_ID }}`, `app_private_key: ${{ secrets.RUNNER_PICKER_APP_KEY }}`, no `with:`, so the default `max_homelab` of 2 applies). That `pick` job SHALL grant `permissions: {contents: read, actions: read}`: a called workflow's job can only narrow what its caller job holds, so with a workflow-level `contents: read` alone (`actions: none`) GitHub refuses the whole run at startup because the picker job requests `actions: read`. Every heavy check job SHALL declare `needs: pick` and `if: ${{ !cancelled() }}` and take its runner from `${{ needs.pick.outputs.runner || '"ubuntu-24.04"' }}`, so a pick job that fails or crashes still runs the checks, on `ubuntu-24.04` (Gate 1, A1). This covers the app `checks` (gate.yml) and `nightly-e2e` (nightly.yml) jobs and Homelab-Managment `proof`. The `security-baseline` call SHALL NOT depend on the pick and SHALL run on GitHub-hosted in every repo (Gate 1, A2); a GitHub-hosted outage that holds those three required checks is accepted. No job of a release workflow SHALL use the pick result. Design-System and ci SHALL call the baseline without a picker.
+Every caller SHALL run the picker as job `pick` (`uses: Rue-Asha/ci/.github/workflows/picker.yml@<full SHA> # v1.4.1`, secrets `app_id: ${{ secrets.RUNNER_PICKER_APP_ID }}`, `app_private_key: ${{ secrets.RUNNER_PICKER_APP_KEY }}`, no `with:`, so the default `max_homelab` of 1 applies). That `pick` job SHALL grant `permissions: {contents: read, actions: read}`: a called workflow's job can only narrow what its caller job holds, so with a workflow-level `contents: read` alone (`actions: none`) GitHub refuses the whole run at startup because the picker job requests `actions: read`. Every heavy check job SHALL declare `needs: pick` and `if: ${{ !cancelled() }}` and take its runner from `${{ needs.pick.outputs.runner || '"ubuntu-24.04"' }}`, so a pick job that fails or crashes still runs the checks, on `ubuntu-24.04` (Gate 1, A1). This covers the app `checks` (gate.yml) and `nightly-e2e` (nightly.yml) jobs and Homelab-Managment `proof`. The `security-baseline` call SHALL NOT depend on the pick and SHALL run on GitHub-hosted in every repo (Gate 1, A2); a GitHub-hosted outage that holds those three required checks is accepted. No job of a release workflow SHALL use the pick result. Design-System and ci SHALL call the baseline without a picker.
 
 #### Scenario: Check jobs wait for the pick
 - **WHEN** an app's `ci.yml`, `nightly.yml` or Homelab's `ci.yml` is read
 - **THEN** every heavy check job declares `needs: pick` and `if: ${{ !cancelled() }}` and takes its runner from `needs.pick.outputs.runner || '"ubuntu-24.04"'`, the `security-baseline` call has no `needs: pick` and no `runner` input, and `release.yml` has no `pick` job and no reference to `needs.pick`
 - **proof:** unit ("Scenario: Check jobs wait for the pick" for `ci.yml` and "Scenario: A red nightly opens nothing" for `nightly.yml`, both in each app's `scripts/workflows.test.ts`; "Scenario: Check jobs wait for the pick" in `scripts/tests/ci-workflow.sh` for Homelab)
+
+#### Scenario: Callers pin v1.4.1
+- **WHEN** after the rollout the `pick` and `security-baseline` calls in each app's `ci.yml` and `nightly.yml`, in Homelab's `ci.yml` and the `security-baseline` call in Design-System's `ci.yml` are read
+- **THEN** each `uses:` names the full SHA of the `v1.4.1` tag followed by `# v1.4.1`, none has a `with:` for `max_homelab`, and every app's `release.yml` still pins `bump-pin.yml` as before
+- **proof:** unit ("Scenario: Check jobs wait for the pick", which asserts the pin, in each app's `scripts/workflows.test.ts` and in `scripts/tests/ci-workflow.sh` for Homelab, on the repin branches); manual (Design-System, no test pins it; green CI of each repin PR, R-2)
 
 #### Scenario: The pick job grants what the picker requests
 - **WHEN** the `pick` job of an app's `ci.yml` or `nightly.yml`, or of Homelab's `ci.yml`, is read
@@ -125,9 +130,14 @@ Every caller SHALL run the picker as job `pick` (`uses: Rue-Asha/ci/.github/work
 - **proof:** unit ("Scenario: One below the cap the own rules decide" in Rue-Asha/ci `tests/pick-runner.sh`)
 
 #### Scenario: An earlier over-pick shows the real count
-- **WHEN** three `homelab-check` jobs are busy or queued across the six repos and the limit is 2
-- **THEN** the output is `"ubuntu-24.04"` and the reason is `homelab cap reached: 3/2 busy`
+- **WHEN** three `homelab-check` jobs are busy or queued across the six repos and the limit is the default 1
+- **THEN** the output is `"ubuntu-24.04"` and the reason is `homelab cap reached: 3/1 busy`
 - **proof:** unit ("Scenario: An earlier over-pick shows the real count" in Rue-Asha/ci `tests/pick-runner.sh`)
+
+#### Scenario: At the default the own busy runner or queued job reaches the cap
+- **WHEN** no limit is passed, no other repo has a busy or queued `homelab-check` job, and the calling repo's own `homelab-check` runner is online and busy; and in a further run its runner is idle but one of its own in-progress runs has a job queued for `homelab-check`
+- **THEN** each run outputs `"ubuntu-24.04"` with the reason `homelab cap reached: 1/1 busy`, not `homelab runner <name> is busy` or `job <name> of run <id> is queued for homelab-check`, and ends green
+- **proof:** unit ("Scenario: At the default the own busy runner or queued job reaches the cap" in Rue-Asha/ci `tests/pick-runner.sh`)
 
 #### Scenario: Busy runners and queued jobs in other repos count
 - **WHEN** one repo has a busy online `homelab-check` runner, another has a queued `homelab-check` job in an in-progress run, and a third has a queued `homelab-check` job in a queued run, and the limit is 4
@@ -151,27 +161,32 @@ Every caller SHALL run the picker as job `pick` (`uses: Rue-Asha/ci/.github/work
 
 #### Scenario: Two PRs in different repos at once
 - **WHEN** after the rollout two or more PRs in different repos start at the same time with `check01` otherwise idle and the default limit
-- **THEN** normally at most 2 of their check jobs run on `check01` and each rejected pick's summary reads `homelab cap reached: …`; picks that start within the same jitter window can still exceed the limit, so the cap is not a hard limit and a third job is not a failure
+- **THEN** normally only 1 of their check jobs runs on `check01` and each rejected pick's summary reads `homelab cap reached: …`; picks that start within the same jitter window can still exceed the limit, so the cap is not a hard limit and a second job is not a failure
 - **proof:** manual (live PRs in two repos after rollout, R-4)
 
 ### Requirement: The cap limit is an optional caller input
 
-`picker.yml` SHALL declare the input `max_homelab` (type string, not required, default `'2'`) and pass it to the script as `MAX_HOMELAB`. The script SHALL use 2 when `MAX_HOMELAB` is unset or empty. When it is set to anything other than a whole number from 1 to 999 (at most three digits), the script SHALL use 2 and add the line `max_homelab "<value>" is not a whole number of at least 1; using 2` to the job summary.
+`picker.yml` SHALL declare the input `max_homelab` (type string, not required, default `'1'`) and pass it to the script as `MAX_HOMELAB`. The script SHALL use 1 when `MAX_HOMELAB` is unset or empty. When it is set to anything other than a whole number from 1 to 999 (at most three digits), the script SHALL use 1 and add the line `max_homelab "<value>" is not a whole number of at least 1; using 1` to the job summary. README `## picker` in Rue-Asha/ci and this repo's `docs/check-runner.md` SHALL name the default 1, the fallback to 1 and the caller pin `# v1.4.1`.
 
-#### Scenario: Callers without a limit get 2
+#### Scenario: Callers without a limit get 1
 - **WHEN** a caller passes no `with:`, and the script runs without `MAX_HOMELAB`
-- **THEN** `picker.yml` declares `max_homelab` with type string, `required: false` and default `'2'`, passes `MAX_HOMELAB: ${{ inputs.max_homelab }}` to the script, and the script caps at 2 (two busy jobs elsewhere give `homelab cap reached: 2/2 busy`)
-- **proof:** unit ("Scenario: Callers without a limit get 2" in Rue-Asha/ci `tests/workflows.sh` and `tests/pick-runner.sh`)
+- **THEN** `picker.yml` declares `max_homelab` with type string, `required: false` and default `'1'`, passes `MAX_HOMELAB: ${{ inputs.max_homelab }}` to the script, and the script caps at 1 (one busy job elsewhere gives `homelab cap reached: 1/1 busy`)
+- **proof:** unit ("Scenario: Callers without a limit get 1" in Rue-Asha/ci `tests/workflows.sh` and `tests/pick-runner.sh`)
 
-#### Scenario: A bad limit falls back to 2 with a note
-- **WHEN** `MAX_HOMELAB` is `0`, and in further runs `abc`, `1000` and `99999999999999999999`, with two busy jobs elsewhere
-- **THEN** each run caps at 2 with the reason `homelab cap reached: 2/2 busy`, its summary also holds `max_homelab "0" is not a whole number of at least 1; using 2` (or `"abc"`), and it ends green
-- **proof:** unit ("Scenario: A bad limit falls back to 2 with a note" in Rue-Asha/ci `tests/pick-runner.sh`)
+#### Scenario: A bad limit falls back to 1 with a note
+- **WHEN** `MAX_HOMELAB` is `0`, and in further runs `abc`, `1000` and `99999999999999999999`, with one busy job elsewhere
+- **THEN** each run caps at 1 with the reason `homelab cap reached: 1/1 busy`, its summary also holds `max_homelab "0" is not a whole number of at least 1; using 1` (or `"abc"`, `"1000"`, `"99999999999999999999"`), and it ends green
+- **proof:** unit ("Scenario: A bad limit falls back to 1 with a note" in Rue-Asha/ci `tests/pick-runner.sh`)
 
 #### Scenario: A caller's limit replaces the default
-- **WHEN** `MAX_HOMELAB` is `3`, two `homelab-check` jobs are busy elsewhere, and the calling repo's runner is idle
-- **THEN** the output is `["self-hosted","homelab-check"]` and the summary has no `max_homelab` note
+- **WHEN** `MAX_HOMELAB` is `2`, one `homelab-check` job is busy elsewhere, and the calling repo's runner is idle; and in a further run `MAX_HOMELAB` is `2` with two busy elsewhere
+- **THEN** the first run outputs `["self-hosted","homelab-check"]` and its summary has no `max_homelab` note; the second outputs `"ubuntu-24.04"` with the reason `homelab cap reached: 2/2 busy`
 - **proof:** unit ("Scenario: A caller's limit replaces the default" in Rue-Asha/ci `tests/pick-runner.sh`)
+
+#### Scenario: The docs name the default 1
+- **WHEN** README `## picker` in Rue-Asha/ci, `docs/check-runner.md` and the "picker-default-one rollout" section of `docs/ci-rollout.md` are read
+- **THEN** they name the default 1, the fallback note with `using 1` (README), the reason why 1 (two suites at once timed out on `check01`, each passed alone), and pin examples with `# v1.4.1`; no line outside the "picker-global-cap rollout" history says the default is 2
+- **proof:** manual (doc review at Gate 2)
 
 ### Requirement: The picker reads all six repos with one App token
 
