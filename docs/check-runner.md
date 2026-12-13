@@ -62,30 +62,52 @@ merging.
 
 The `pick` job comes from `Rue-Asha/ci/.github/workflows/picker.yml`, pinned in
 each caller to a full commit SHA. It runs on `[self-hosted, homelab-picker]`,
-checks out nothing from the PR and asks GitHub two things: is this repo's
-`homelab-check` runner online and not busy, and does any queued or running job of
-the repo wait for the label `homelab-check`. If both answers are good it outputs
-`["self-hosted","homelab-check"]`, otherwise `"ubuntu-24.04"`. Any API error or
-timeout (10 seconds per call) also gives `ubuntu-24.04`, and the job always ends
-green. The script calls the API with `curl` and `jq`, which the role installs;
-`check01` has no `gh`. Its summary reads `runner: <value> — <reason>`; open the `pick / pick` job
-of a PR to see why a check ran where it did. Dependabot and fork PRs get no
-secrets, so they always run hosted.
+checks out nothing from the PR and asks GitHub for the state of all six listed
+repos, not only its own. It counts the busy `homelab-check` runners plus the jobs
+queued for that label in queued and running runs. At or above the limit
+(`max_homelab`, default 2, an optional input callers do not set) it outputs
+`"ubuntu-24.04"` with the reason `homelab cap reached: <n>/<max> busy`, so normally
+at most two check suites share the four cores of `check01` (picks within the same
+jitter window can exceed that). Below the limit the repo's
+own rules apply: its `homelab-check` runner must be online and not busy, and no
+queued or running job of the repo may wait for the label. If everything is good
+it outputs `["self-hosted","homelab-check"]`, otherwise `"ubuntu-24.04"`. A
+value of `max_homelab` that is not a whole number of 1 to 999 counts as 2, with
+a note in the summary.
 
-To read runner state the job mints a token from the picker GitHub App, which holds
-Administration: read and nothing else, is installed on the six listed repos only
-and has no webhook. Its id and private key are the Actions secrets
-`RUNNER_PICKER_APP_ID` and `RUNNER_PICKER_APP_KEY` of those six repos. The key is
-never written to `check01` and no PR code reaches the picker instance. This is
-the accepted exception to "holds nothing": during a pick the key exists only as a
-masked secret of the running job. Creating the App and its secrets
-is in `docs/ci-rollout.md`.
+Picks in different repos run on different picker runners, so two can count at the
+same moment, and a pick's check job only gets the `homelab-check` label after its
+pick job finished, so picks that are still counting cannot see each other. The
+script waits a random 0 to 15 seconds before counting, which spreads picks that
+start together, and counts once more after a positive decision, which catches a
+pick that finished and queued its job in between; if the second count reaches the
+limit the pick goes hosted (`homelab cap reached on re-check: …`). Picks that start
+within the same jitter window can still exceed the limit: the cap narrows the
+window, it is not a hard limit. Any API error or timeout (10 seconds per call) in any of
+the six repos, or a pick that runs out of its 90-second time budget, also gives
+`ubuntu-24.04`, and the job always ends green. The script calls the API with
+`curl` and `jq`, which the role installs; `check01` has no `gh` and no `sleep`.
+Its summary reads `runner: <value> — <reason>`; open the `pick / pick` job of a PR
+to see why a check ran where it did. Dependabot and fork PRs get no secrets, so
+they always run hosted.
+
+To read runner state the job mints one token from the picker GitHub App for the
+six listed repos, with Administration: read (runners) and Actions: read (runs and
+jobs). The App holds those two read permissions and nothing else, is installed on
+the six listed repos only and has no webhook. Until the App holds Actions: read
+GitHub refuses to mint the token, the summary reads `App token mint failed` and
+every pick goes hosted. Its id and private key
+are the Actions secrets `RUNNER_PICKER_APP_ID` and `RUNNER_PICKER_APP_KEY` of
+those six repos. The key is never written to `check01` and no PR code reaches the
+picker instance. This is the accepted exception to "holds nothing": during a pick
+the key exists only as a masked secret of the running job. Creating the App and
+its secrets is in `docs/ci-rollout.md`.
 
 The callers use the result like this (`ci.yml` of each repo, `nightly.yml` of the
 apps):
 
     pick:
-      uses: Rue-Asha/ci/.github/workflows/picker.yml@<40-hex SHA> # v1.3.0
+      uses: Rue-Asha/ci/.github/workflows/picker.yml@<40-hex SHA> # v1.4.0
       permissions:
         contents: read
         actions: read
@@ -209,7 +231,9 @@ what a yes would take: `docs/spikes/rootless-podman.md`.
   3. Append `- repo: Rue-Asha/<name>` to `check_runner_repos`.
   4. Run `check_runner.yml`. Only the two new instances register; the others are
      not restarted.
-  5. Give its PR check jobs the `pick` job and the picked `runs-on` from "The
+  5. Add the repo to `PICK_REPOS` in `Rue-Asha/ci` `picker.yml`, tag a new
+     version there and repin the callers to it.
+  6. Give its PR check jobs the `pick` job and the picked `runs-on` from "The
      picker". Keep release builds on `ubuntu-24.04`.
 - **Remove a repo:**
   1. Delete its entry from `check_runner_repos` and re-run `check_runner.yml`.
@@ -226,6 +250,8 @@ what a yes would take: `docs/spikes/rootless-podman.md`.
      `userdel -r check-picker-<slug>`.
   4. Remove the repo from the picker App's installation and delete its two
      picker secrets.
+  5. Remove the repo from `PICK_REPOS` in `Rue-Asha/ci` `picker.yml`, tag a new
+     version there and repin the callers to it.
 - **Changes to the role never deploy on merge:** the playbook is outside
   `02_SERVICES`.
 
@@ -242,7 +268,7 @@ every merge in every listed repo until each one is switched.
 
     pick:
       if: false
-      uses: Rue-Asha/ci/.github/workflows/picker.yml@<unchanged SHA> # v1.3.0
+      uses: Rue-Asha/ci/.github/workflows/picker.yml@<unchanged SHA> # v1.4.0
 
 A skipped `pick` has no output, so the check jobs (`needs: pick` with
 `if: ${{ !cancelled() }}`) take the fallback `"ubuntu-24.04"` and run hosted. The

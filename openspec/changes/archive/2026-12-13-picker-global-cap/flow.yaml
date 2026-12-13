@@ -1,0 +1,11 @@
+track: tweak
+live: true
+triage: "tweak + live — picker counts check01 load across six repos; code in Rue-Asha/ci, specs/docs here, repin in 7 repos. Appetite: two sessions (ci change, then staged rollout)."
+base: main
+gate1: 2026-12-13
+learnings:
+  - "Explore/planner on a race fix that counts load before deciding → check what state a concurrent pick leaves visible at count time (here the label appears only after the pick job ends, so a re-check cannot see a concurrent pick) and state the real bound before Rue chooses [2026-12-13 · picker-global-cap]"
+  - "Tests that bound elapsed time or seed SECONDS in bash → use $EPOCHREALTIME; $SECONDS counts second boundaries on bash 5.x and passed a missing wait in about a quarter of runs (weil: reviewer measured it twice) [2026-12-13 · picker-global-cap]"
+  - "Docs and specs that describe a soft limit → grep for 'at most', 'worst' and 'soft by' after every wording change (weil: hard-bound claims survived two fix rounds in docs, proposal and scope) [2026-12-13 · picker-global-cap]"
+  - "Mint with a permission the installation lacks → GitHub refuses the token (422), it does not return 403 on later calls; write the expected reason accordingly (weil: spec, docs and test described an impossible state) [2026-12-13 · picker-global-cap]"
+gate2: 2026-12-13

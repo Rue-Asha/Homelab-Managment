@@ -27,9 +27,11 @@ would otherwise wait on a picker that does not exist.
    `https://github.com/Rue-Asha`.
 3. **Webhook**: untick **Active**. Leave every webhook field empty.
 4. **Permissions** → **Repository permissions** → **Administration** →
-   **Read-only**. Change nothing else; Account and Organization permissions stay
-   empty. The list on the page afterwards must show Administration: read as the
-   only entry.
+   **Read-only**, and **Actions** → **Read-only**. Change nothing else; Account and
+   Organization permissions stay empty. The list on the page afterwards must show
+   Administration: read and Actions: read as the only entries. (Actions: read
+   arrived with `picker-global-cap`; an App created before it gets it in R-1 of
+   "picker-global-cap rollout".)
 5. **Where can this GitHub App be installed?** → **Only on this account**.
 6. Click **Create GitHub App**.
 7. On the App's page, copy the **App ID** (a number near the top).
@@ -226,6 +228,69 @@ run (GET):
 `gh pr list --repo Rue-Asha/Homelab-Managment --search "bump to v<new version>"`
 shows the bump PR, and after it merges the deploy run finishes green.
 
+## picker-global-cap rollout
+
+The change `picker-global-cap` adds a cap across the six picker repos to
+`Rue-Asha/ci` (v1.4.0). The repo's own PR carries the code; this section carries
+the live steps. Every **⚠** step changes live GitHub state or leaves the machine:
+ask Rue first, one line per step, and wait for the answer. Run them in order.
+
+1. **⚠ R-1 Grant Actions: read to the picker App.** Ask Rue. In github.com → avatar
+   → **Settings** → **Developer settings** → **GitHub Apps** → the picker App →
+   **Permissions & events** → **Repository permissions** → **Actions** →
+   **Read-only** → **Save changes**. Then Settings → **Applications** → **Installed
+   GitHub Apps** → **Configure** → **Review request** → **Accept new permissions**.
+   Read it back:
+
+       gh api user/installations --jq '.installations[] | select(.app_slug == "<the App slug>") | .permissions'
+
+   It lists `actions` and `administration` as `read`, plus the `metadata` that
+   GitHub always adds. Without this step v1.4.0 sends every pick to hosted (the
+   token mint is refused, 422), so it must come before the first repin.
+2. **⚠ R-2 Tag v1.4.0.** Ask Rue, after the `Rue-Asha/ci` PR is merged. In a clone
+   of `Rue-Asha/ci`:
+
+       git fetch origin
+       git tag v1.4.0 origin/main
+       git push origin v1.4.0
+       gh api repos/Rue-Asha/ci/commits/v1.4.0 --jq .sha
+
+   Push only that tag. The printed SHA is the pin in the next step.
+3. **⚠ R-3 Repin, one repo at a time.** Ask Rue before each repo. Open one PR,
+   wait for its CI, merge it, then start the next, because all CI shares `check01`.
+   Every PR changes the picker and baseline pins to the v1.4.0 SHA with the
+   comment `# v1.4.0`, and the lines that hardcode them:
+
+       SHA=$(gh api repos/Rue-Asha/ci/commits/v1.4.0 --jq .sha)
+       sed -i -E "s,(Rue-Asha/ci/\.github/workflows/(picker|security-baseline)\.yml)@[0-9a-f]{40} # v1\.[0-9]+\.[0-9]+,\1@${SHA} # v1.4.0," <the files below>
+
+   - Creative-Archive, Life-Manager, Notes-Archive, Rues-Arcade, Rues-Cooking-Hub:
+     `.github/workflows/ci.yml`, `.github/workflows/nightly.yml` and
+     `scripts/workflows.test.ts`. The spec that names the pin changes too:
+     `openspec/specs/release/spec.md` in Creative-Archive and Rues-Cooking-Hub,
+     `openspec/specs/ci-pipeline/spec.md` in Life-Manager.
+   - Homelab-Managment: its own PR after the tag, staggered like the others and
+     never part of the PR that carries this change. It changes
+     `.github/workflows/ci.yml` (lines 33 and 85, the picker and the baseline) and
+     the `# v1\.3\.0` regex in `scripts/tests/ci-workflow.sh`.
+   - Design-System: `.github/workflows/ci.yml` line 28 (`security-baseline` only,
+     no picker, no test pins it).
+
+   The `bump-pin.yml` pins in every app's `release.yml` (v1.1.0 or v1.2.0) are
+   release pins, not picker pins. They stay untouched: no repin PR changes
+   `release.yml`.
+4. **R-4 Observe.** With `check01` otherwise idle and `max_homelab` at its default,
+   open two PRs in different repos at the same time. Usually at most 2 check jobs land
+   on `check01`; a third is possible and not a failure (picks within the same jitter
+   window can exceed the limit), and the rejected pick's `pick / pick` summary reads
+   `runner: "ubuntu-24.04" — homelab cap reached: <n>/2 busy` (or the re-check
+   form). The manual scenarios of the change are listed under "After the rollout:
+   manual checks", "The picker cap".
+
+Rollback: repin the callers to v1.3.0 (revert the repin PRs), or remove Actions:
+read from the App, which sends every pick to hosted. The cap itself has no switch
+besides the input `max_homelab`.
+
 ## Rollback
 
 - A repo's PR: revert it in that repo.
@@ -247,9 +312,11 @@ stated.
 
 ### The App and the secrets (runner-picker)
 
-- **The App has nothing but runner read access:** open the App's settings page.
-  Administration: read is the only permission, there is no webhook, and **Install
-  App** lists exactly the six picker repos.
+- **The App has nothing but runner and Actions read access:** open the App's
+  settings page after Rue granted Actions: read. Administration: read and
+  Actions: read are the only permissions, there is no webhook, **Install App**
+  lists exactly the six picker repos, and no installation shows a pending
+  permission request.
 - **The six repos hold the picker secrets:** the read-back loop from A-2.
 - **The key never lands on check01:**
 
@@ -258,6 +325,24 @@ stated.
   Nothing may be listed apart from the runner agents' own credential files
   (`.credentials`, `.credentials_rsaparams`, `.runner`). Run it after a pick job
   has run.
+
+### The picker cap (runner-picker, picker-global-cap)
+
+- **Two PRs in different repos at once:** after the rollout, open PRs in two repos
+  at the same moment with `check01` otherwise idle. Usually at most 2 of their
+  check jobs run on `check01`, and each rejected pick's summary reads
+  `homelab cap reached: …`. Picks that start within the same jitter window (0 to
+  15 s) can still exceed the limit, so a third job on `check01` is possible and not
+  a failure: the cap narrows the window, it is not a hard limit:
+
+      gh api repos/Rue-Asha/<repo>/actions/runs/<run id>/jobs --jq '.jobs[] | "\(.name) \(.runner_name)"'
+
+- **The App has nothing but runner and Actions read access:** see "The App and the
+  secrets" above.
+- **The App lacks Actions read:** only if R-1 was skipped. The first pick after the
+  repin goes hosted and its summary reads `App token mint failed`.
+- **The first pick after the repin:** an idle-fleet PR still reads
+  `runner: ["self-hosted","homelab-check"] — homelab runner idle`.
 
 ### Picker behaviour (runner-picker, ci-pipeline)
 
