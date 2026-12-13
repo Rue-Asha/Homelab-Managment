@@ -54,7 +54,7 @@ assert wf["concurrency"]["cancel-in-progress"] is True
 check "Scenario: Check jobs wait for the pick" '
 pick = jobs["pick"]
 assert re.fullmatch(r"Rue-Asha/ci/\.github/workflows/picker\.yml@[0-9a-f]{40}", pick["uses"]), pick["uses"]
-assert re.search(r"picker\.yml@[0-9a-f]{40} # v1\.4\.0$", ci_text, re.M)
+assert re.search(r"picker\.yml@[0-9a-f]{40} # v1\.4\.1$", ci_text, re.M)
 proof = jobs["proof"]
 assert proof["needs"] == "pick" or proof["needs"] == ["pick"]
 assert proof["runs-on"] == PICKED, proof["runs-on"]
