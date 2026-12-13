@@ -155,9 +155,16 @@ what a yes would take: `docs/spikes/rootless-podman.md`.
    fork-PR approval set to "all external contributors" (Settings → Actions →
    General). The playbook reads that setting and fails, naming the repo, if it
    differs; it never changes it. It mints each registration token with `gh`
-   itself, only for instances that aren't registered yet:
+   itself, only for instances that aren't registered yet. From a flow worktree,
+   first `export ANSIBLE_CONFIG=$PWD/ansible/ansible.cfg` and run
+   `scripts/fetch-inventory.sh`, or Ansible finds no config and no `check_runner`
+   host:
 
        ansible-playbook ansible/playbooks/01_BASE_CONFIGURATION/check_runner.yml
+
+   A first run on a fresh host takes about 10 minutes (runner registration and
+   start); it is not hanging. `--check` first is safe, and on a first run it skips
+   the runner unpack because the instance users do not exist yet.
 
    Each repo's Settings → Actions → Runners shows two runners,
    `check01-<slug>` with the label `homelab-check` and `check01-<slug>-picker` with

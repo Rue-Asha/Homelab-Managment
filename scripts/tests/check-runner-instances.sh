@@ -222,4 +222,20 @@ if missing or not host_wide:
 PY
 then ok "$name"; else bad "$name"; fi
 
+# In check mode the users of a first run do not exist, and unarchive as such a
+# user fails (chmod A+user:...), so it must be skipped until they exist.
+name="Scenario: Check mode skips the unpack while instance users are still to be created"
+if python3 - "$role" <<'PY'
+import sys, yaml
+role = sys.argv[1]
+users = yaml.safe_load(open(f"{role}/tasks/user.yml"))
+reg = next(t for t in users if t["name"] == "Ensure the instance users exist")["register"]
+unpack = next(t for t in yaml.safe_load(open(f"{role}/tasks/install.yml")) if "ansible.builtin.unarchive" in t)
+w = unpack["when"]
+if not ("ansible_check_mode" in w and f"{reg}['changed']" in w):
+    print(f"  unpack when: {w}")
+    sys.exit(1)
+PY
+then ok "$name"; else bad "$name"; fi
+
 exit "$failed"

@@ -32,7 +32,9 @@
   loop: "{{ check_runner_instances }}"
   loop_control:
     label: "{{ item['user'] }}"
-  when: not (ansible_check_mode and check_runner_download['changed'])
+  # In check mode a user that is still to be created does not exist, and become
+  # then fails setting the ACL (chmod A+user:...) on the temp files.
+  when: not (ansible_check_mode and (check_runner_download['changed'] or check_runner_users['changed']))
   register: check_runner_unpacked
 
 # The vendor script knows the runtime libraries for each distro release; they
