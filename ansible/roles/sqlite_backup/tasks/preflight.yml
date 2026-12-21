@@ -25,9 +25,23 @@
       names and the restore lookup are derived from that suffix.
   loop: "{{ sqlite_backup_registered }}"
 
+- name: Assert every encrypted host has an age recipient
+  ansible.builtin.assert:
+    that: hostvars[item]['sqlite_backups']['age_recipient'] | default('') | length > 0
+    quiet: true
+    fail_msg: >-
+      {{ item }} registers sqlite_backups with encrypt: true but no
+      age_recipient; the node cannot encrypt its snapshots without the public key.
+  loop: "{{ sqlite_backup_registered }}"
+  when: hostvars[item]['sqlite_backups']['encrypt'] | default(false) | bool
+
 - name: Collect host and container ID of each registered guest
   ansible.builtin.set_fact:
-    sqlite_backup_guests: "{{ (sqlite_backup_guests | default([])) + [item ~ ' ' ~ hostvars[item]['lxc_ctid']] }}"
+    sqlite_backup_guests: >-
+      {{ (sqlite_backup_guests | default([]))
+         + [item ~ ' ' ~ hostvars[item]['lxc_ctid']
+            ~ (' encrypt=' ~ hostvars[item]['sqlite_backups']['age_recipient']
+               if hostvars[item]['sqlite_backups']['encrypt'] | default(false) | bool else '')] }}
   loop: "{{ sqlite_backup_registered }}"
 
 - name: Show the guests the nightly job will cover

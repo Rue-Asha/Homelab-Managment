@@ -1,0 +1,18 @@
+---
+# Create firefly01's LUKS-encrypted data volume on the Proxmox node and bind it
+# into the container. Run by hand from the workstation (needs the node key; CI
+# and deploy.yml never run 00_OPERATIONAL):
+#
+#   scripts/fetch-inventory.sh
+#   ansible-playbook ansible/playbooks/00_OPERATIONAL/firefly_volume.yml
+#
+# ⚠ The first run LUKS-formats a new thin LV with proxmox_luks_volume_passphrase
+# from host_vars/firefly01/vault.yml; losing that passphrase loses the data.
+# Re-runs never reformat: an existing LUKS LV is only opened and mounted, an
+# existing LV that is not LUKS fails the run with nothing written. Then run
+# firefly_unlock.yml. See docs/firefly.md.
+- name: Create firefly01's encrypted data volume on the node
+  hosts: firefly01
+  gather_facts: false
+  roles:
+    - proxmox_luks_volume

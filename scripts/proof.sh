@@ -63,6 +63,15 @@ check_runner_instances=0
 github_settings=0
 ci_workflow=0
 proof_branch=0
+php=0
+nginx_fastcgi=0
+firefly=0
+firefly_importer=0
+luks_volume=0
+firefly_host=0
+firefly_playbook=0
+firefly_import_timer=0
+firefly_seed=0
 for f in "${files[@]}"; do
   case "$f" in
     *.tfstate|*.tfstate.*) tfstate+=("$f") ;;
@@ -90,7 +99,7 @@ for f in "${files[@]}"; do
     ansible/roles/nginx/*|scripts/tests/nginx-reload.sh) nginx_reload=1 ;;
   esac
   case "$f" in
-    ansible/roles/nginx/*|ansible/roles/life_manager/templates/env.j2|ansible/roles/rues_arcade/templates/env.j2|ansible/roles/rues_cooking_hub/templates/env.j2|ansible/roles/creative_archive/templates/env.j2|ansible/roles/notes_archive/templates/env.j2|ansible/inventory/host_vars/life-manager01/*|ansible/inventory/host_vars/rues-arcade01/*|ansible/inventory/host_vars/rues-cooking-hub01/*|ansible/inventory/host_vars/creative-archive01/*|ansible/inventory/host_vars/notes-archive01/*|scripts/tests/app-https.sh) app_https=1 ;;
+    ansible/roles/nginx/*|ansible/inventory/host_vars/firefly01/*|ansible/roles/firefly/templates/*|ansible/roles/firefly_importer/templates/*|ansible/roles/life_manager/templates/env.j2|ansible/roles/rues_arcade/templates/env.j2|ansible/roles/rues_cooking_hub/templates/env.j2|ansible/roles/creative_archive/templates/env.j2|ansible/roles/notes_archive/templates/env.j2|ansible/inventory/host_vars/life-manager01/*|ansible/inventory/host_vars/rues-arcade01/*|ansible/inventory/host_vars/rues-cooking-hub01/*|ansible/inventory/host_vars/creative-archive01/*|ansible/inventory/host_vars/notes-archive01/*|scripts/tests/app-https.sh) app_https=1 ;;
   esac
   case "$f" in
     ansible/roles/check_runner/*|ansible/inventory/group_vars/check_runner/*|scripts/tests/check-runner-instances.sh) check_runner_instances=1 ;;
@@ -105,6 +114,33 @@ for f in "${files[@]}"; do
     scripts/proof.sh|scripts/tests/proof-branch.sh) proof_branch=1 ;;
   esac
   case "$f" in
+    ansible/roles/php/*|scripts/tests/php.sh) php=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/nginx/*|scripts/tests/nginx-fastcgi.sh) nginx_fastcgi=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/firefly/*|scripts/tests/firefly.sh) firefly=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/firefly_importer/*|scripts/tests/firefly-importer.sh) firefly_importer=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/proxmox_luks_volume/*|ansible/playbooks/00_OPERATIONAL/firefly_volume.yml|ansible/playbooks/00_OPERATIONAL/firefly_unlock.yml|ansible/inventory/host_vars/firefly01/vars.yml|scripts/tests/luks-volume.sh) luks_volume=1 ;;
+  esac
+  case "$f" in
+    terraform/environments/homelab/*|terraform/modules/proxmox_lxc/*|scripts/tests/firefly-host.sh) firefly_host=1 ;;
+  esac
+  case "$f" in
+    ansible/playbooks/02_SERVICES/firefly.yml|ansible/inventory/host_vars/firefly01/*|ansible/roles/firefly*/defaults/*|ansible/roles/sqlite_snapshot/defaults/*|scripts/tests/firefly-playbook.sh) firefly_playbook=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/firefly_import_timer/*|ansible/roles/firefly_cron/*|scripts/tests/firefly-import-timer.sh) firefly_import_timer=1 ;;
+  esac
+  case "$f" in
+    ansible/roles/firefly_seed/*|ansible/playbooks/00_OPERATIONAL/firefly_seed.yml|scripts/tests/firefly-seed.sh) firefly_seed=1 ;;
+  esac
+  case "$f" in
     terraform/*) tf_changed=1 ;;
     .github/workflows/*.yml|.github/workflows/*.yaml) workflows+=("$f") ;;
     ansible/collections/requirements.yml) collection_reqs+=("$f"); ansible_yml+=("$f") ;;
@@ -114,6 +150,18 @@ for f in "${files[@]}"; do
     ansible/*.yml) ansible_yml+=("$f") ;;
   esac
 done
+
+if [ "$mode" = all ]; then
+  php=1
+  nginx_fastcgi=1
+  firefly=1
+  firefly_importer=1
+  luks_volume=1
+  firefly_host=1
+  firefly_playbook=1
+  firefly_import_timer=1
+  firefly_seed=1
+fi
 
 log=$(mktemp)
 trap 'command rm -f "$log"' EXIT
@@ -238,6 +286,42 @@ fi
 
 if [ "$proof_branch" -eq 1 ]; then
   sensor "proof-branch fixtures" PROOF_BRANCH_FIXTURES_FAILED scripts/tests/proof-branch.sh
+fi
+
+if [ "$php" -eq 1 ]; then
+  sensor "php fixtures" PHP_FIXTURES_FAILED scripts/tests/php.sh
+fi
+
+if [ "$nginx_fastcgi" -eq 1 ]; then
+  sensor "nginx-fastcgi fixtures" NGINX_FASTCGI_FIXTURES_FAILED scripts/tests/nginx-fastcgi.sh
+fi
+
+if [ "$firefly" -eq 1 ]; then
+  sensor "firefly fixtures" FIREFLY_FIXTURES_FAILED scripts/tests/firefly.sh
+fi
+
+if [ "$firefly_importer" -eq 1 ]; then
+  sensor "firefly-importer fixtures" FIREFLY_IMPORTER_FIXTURES_FAILED scripts/tests/firefly-importer.sh
+fi
+
+if [ "$luks_volume" -eq 1 ]; then
+  sensor "luks-volume fixtures" LUKS_VOLUME_FIXTURES_FAILED scripts/tests/luks-volume.sh
+fi
+
+if [ "$firefly_host" -eq 1 ]; then
+  sensor "firefly-host fixtures" FIREFLY_HOST_FIXTURES_FAILED scripts/tests/firefly-host.sh
+fi
+
+if [ "$firefly_playbook" -eq 1 ]; then
+  sensor "firefly-playbook fixtures" FIREFLY_PLAYBOOK_FIXTURES_FAILED scripts/tests/firefly-playbook.sh
+fi
+
+if [ "$firefly_import_timer" -eq 1 ]; then
+  sensor "firefly-import-timer fixtures" FIREFLY_IMPORT_TIMER_FIXTURES_FAILED scripts/tests/firefly-import-timer.sh
+fi
+
+if [ "$firefly_seed" -eq 1 ]; then
+  sensor "firefly-seed fixtures" FIREFLY_SEED_FIXTURES_FAILED scripts/tests/firefly-seed.sh
 fi
 
 sensor "iac-apply-gate goldens" IAC_APPLY_GATE_GOLDENS_FAILED tests/hooks/iac-apply-gate.sh

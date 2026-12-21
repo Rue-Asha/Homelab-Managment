@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT-0
+---
+galaxy_info:
+  author: Rue Asha
+  description: >-
+    Install PHP-FPM and the extensions PHP apps need from the Sury apt
+    repository, pinned to a chosen minor version.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - php
+    - runtime
+
+dependencies: []

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Firefly has no unit of its own: it runs in the shared php-fpm, and the pool
+# file from config.yml adds it.
+- name: Ensure php-fpm is enabled and running
+  ansible.builtin.systemd:
+    name: "{{ php_fpm_service }}"
+    enabled: true
+    state: started

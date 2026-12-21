@@ -71,7 +71,8 @@ packages, runtimes, services, application releases.
   `main.tf`/`variables.tf`/`outputs.tf`/`versions.tf` per module) — the Ansible
   rules below do not apply to it.
 
-Known gap: `ansible/roles/proxmox_lxc_tun` stays in Ansible because the provider has no
+Known gap: `ansible/roles/proxmox_lxc_tun` and the Firefly volume's `lxc.mount.entry` lines
+(`ansible/roles/proxmox_luks_volume`) stay in Ansible because the provider has no
 escape hatch for raw `lxc.*` config keys. Full detail, including the run order
 and the secret model, in `docs/terraform-ansible-split.md`.
 
@@ -223,6 +224,7 @@ Tickets for this repo follow the contract in [Rue-Asha/.github](https://github.c
 - Before changing app-release, read openspec/specs/app-release/spec.md.
 - Before changing ci-pipeline, read openspec/specs/ci-pipeline/spec.md.
 - Before changing ci-security-baseline, read openspec/specs/ci-security-baseline/spec.md.
+- Before changing firefly, read openspec/specs/firefly/spec.md.
 
 ---
 

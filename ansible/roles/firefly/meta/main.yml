@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT-0
+---
+galaxy_info:
+  author: Rue Asha
+  description: >-
+    Deploy Firefly III from its pinned GitHub release tarball: sha256-verified,
+    atomic symlink go-live, SQLite database, storage and env file on a data
+    volume, own php-fpm pool. Requires the php role and nginx in fastcgi mode.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - firefly
+    - php
+    - webservice
+
+# The play orchestrates php, firefly and nginx; host-level concerns are not
+# declared as role dependencies here.
+dependencies: []

@@ -1,0 +1,91 @@
+{{ ansible_managed | comment }}
+
+# Only the trusted proxies (the Tailscale Service host) get to say the request was https;
+# everyone else keeps the scheme nginx saw, so LAN clients cannot spoof it.
+map $remote_addr $forwarded_proto {
+    default $scheme;
+{% for addr in nginx_trusted_proxy_addresses %}
+    {{ addr }} $http_x_forwarded_proto;
+{% endfor %}
+}
+
+# PHP sees HTTPS=on only for a trusted proxy that forwarded https; an empty value is not passed.
+map $forwarded_proto $fastcgi_https {
+    default "";
+    https on;
+}
+{# nginx inherits fastcgi_param from the server level only into a location that sets none, so every
+   PHP location carries the whole set; one macro keeps them from drifting. #}
+{% macro php_params(script_filename, script_name) %}
+    fastcgi_param QUERY_STRING       $query_string;
+    fastcgi_param REQUEST_METHOD     $request_method;
+    fastcgi_param CONTENT_TYPE       $content_type;
+    fastcgi_param CONTENT_LENGTH     $content_length;
+    fastcgi_param SCRIPT_NAME        {{ script_name }};
+    fastcgi_param REQUEST_URI        $request_uri;
+    fastcgi_param DOCUMENT_URI       $document_uri;
+    fastcgi_param DOCUMENT_ROOT      $document_root;
+    fastcgi_param SERVER_PROTOCOL    $server_protocol;
+    fastcgi_param REQUEST_SCHEME     $scheme;
+    fastcgi_param GATEWAY_INTERFACE  CGI/1.1;
+    fastcgi_param SERVER_SOFTWARE    nginx/$nginx_version;
+    fastcgi_param REMOTE_ADDR        $remote_addr;
+    fastcgi_param REMOTE_PORT        $remote_port;
+    fastcgi_param SERVER_ADDR        $server_addr;
+    fastcgi_param SERVER_PORT        $server_port;
+    fastcgi_param SERVER_NAME        $server_name;
+    fastcgi_param REDIRECT_STATUS    200;
+    fastcgi_param SCRIPT_FILENAME    {{ script_filename }};
+    fastcgi_param HTTPS              $fastcgi_https if_not_empty;
+    fastcgi_param HTTP_X_FORWARDED_PROTO $forwarded_proto;
+    fastcgi_param HTTP_X_FORWARDED_HOST  $host;
+{% endmacro %}
+{% for site in nginx_fastcgi_sites %}
+{% set exempt = site['auth_exempt_paths'] | default(['/health']) %}
+
+server {
+    listen {{ site['listen_port'] }};
+    server_name {{ ([nginx_server_name] + (site['server_aliases'] | default([]))) | join(' ') }};
+
+    root {{ site['root'] }};
+    index index.php;
+    client_max_body_size {{ site['client_max_body_size'] | default(nginx_client_max_body_size) }};
+    fastcgi_read_timeout {{ site['read_timeout'] | default(nginx_fastcgi_read_timeout) }};
+{% if nginx_restrict_to_trusted_proxies %}
+
+    # Only the trusted proxies and loopback reach the app; every other peer gets 403.
+{% for addr in nginx_trusted_proxy_addresses %}
+    allow {{ addr }};
+{% endfor %}
+    allow 127.0.0.1;
+    allow ::1;
+    deny all;
+{% endif %}
+{% if site['basic_auth_user'] is defined %}
+
+    auth_basic "Restricted";
+    auth_basic_user_file /etc/nginx/htpasswd/{{ site['name'] }};
+{% endif %}
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+{% for path in exempt %}
+
+    location = {{ path }} {
+        auth_basic off;
+        fastcgi_pass unix:{{ site['socket'] }};
+{{ php_params('$realpath_root/index.php', '/index.php') | indent(4, true) }}
+    }
+{% endfor %}
+
+    location ~ \.php$ {
+        fastcgi_pass unix:{{ site['socket'] }};
+{{ php_params('$realpath_root$fastcgi_script_name', '$fastcgi_script_name') | indent(4, true) }}
+    }
+
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+{% endfor %}

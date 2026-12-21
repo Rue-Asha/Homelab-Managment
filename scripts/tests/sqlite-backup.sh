@@ -97,7 +97,32 @@ for i in "${!args[@]}"; do [ "${args[$i]}" = --data-raw ] && body=${args[$((i + 
 echo "${args[-1]} | $body" >>"$FX/curl.log"
 exit 0
 STUB
-chmod +x "$dir/bin/pct" "$dir/bin/sqlite3" "$dir/bin/curl"
+# age stub: -r <recipient> -o <out> <in> encrypts (base64 behind a header line),
+# -d -i <identity> -o <out> <in> decrypts. $FX/age_fail and $FX/age_decrypt_fail
+# switch the two directions to failure.
+cat >"$dir/bin/age" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$FX/age.log"
+decrypt= out= in=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -d) decrypt=1 ;;
+    -r|-i) shift ;;
+    -o) out=$2; shift ;;
+    --version) echo "stub"; exit 0 ;;
+    *) in=$1 ;;
+  esac
+  shift
+done
+if [ -n "$decrypt" ]; then
+  [ -e "$FX/age_decrypt_fail" ] && { echo "age: error: no identity matched any of the recipients" >&2; exit 1; }
+  tail -n +2 "$in" | base64 -d >"$out"
+else
+  [ -e "$FX/age_fail" ] && { echo "age: error: cannot encrypt" >&2; exit 1; }
+  { echo "age-encryption.org/v1 stub"; base64 "$in"; } >"$out"
+fi
+STUB
+chmod +x "$dir/bin/pct" "$dir/bin/sqlite3" "$dir/bin/curl" "$dir/bin/age"
 export PATH="$dir/bin:$PATH"
 
 cases=0
@@ -119,6 +144,7 @@ write_conf() {
     echo KEEP_PRE_RESTORE=10
     echo "SNAPSHOT_CMD=/usr/local/sbin/sqlite-snapshot"
     echo GUEST_TIMEOUT=30
+    echo "TMP_DIR=$FX/tmp"
     local g
     for g in "$@"; do echo "GUEST=$g"; done
   } >"$FX/conf"
@@ -924,5 +950,367 @@ PY
   return "$bad"
 }
 check "The deploy never runs the node playbook" deploy_never_runs_node_playbook
+
+# --- encrypted backups -------------------------------------------------------
+
+ENC_CONF="firefly01 103 encrypt=age1fixture"
+# node_snap_enc <host> <kind> <stem> <stamp>   an encrypted snapshot already on the node
+node_snap_enc() {
+  mkdir -p "$FX/root/$1/$2"
+  echo "ciphertext $4" >"$FX/root/$1/$2/$3-$4.db.age"
+  echo "node meta $4" >"$FX/root/$1/$2/$3-$4.meta"
+}
+# no_plaintext   no .db and no temp file under the encrypted guest's dirs, nothing left in the tmpfs dir
+no_plaintext() {
+  [ -z "$(find "$FX/root/firefly01" \( -name '*.db' -o -name '*.tmp' -o -name '.*' \) -type f 2>/dev/null)" ] &&
+    [ -z "$(find "$FX/tmp" -type f 2>/dev/null)" ]
+}
+
+encrypted_daily() {
+  new_case
+  write_conf "$ENC_CONF"
+  node run
+  a test $? -eq 0
+  local d=$FX/root/firefly01/daily
+  a exists "$d/app-$stamp_new.db.age"
+  a exists "$d/app-$stamp_new.meta"
+  a not_has "$d/app-$stamp_new.db.age" "DB 103"
+  a has "$FX/age.log" "-r age1fixture"
+  a no_plaintext
+  a has "$FX/stderr" "firefly01: ok"
+  return "$bad"
+}
+check "An encrypted daily snapshot is stored as ciphertext only" encrypted_daily
+
+encryption_fails() {
+  new_case
+  write_conf "$ENC_CONF" "rues-arcade01 102"
+  touch "$FX/age_fail"
+  node run
+  a test $? -ne 0
+  a has "$FX/age.log" "-r age1fixture"
+  a test -z "$(find "$FX/root/firefly01" -type f 2>/dev/null)"
+  a no_plaintext
+  a grep -qE 'firefly01: FAILED \(.*age.*\)' "$FX/stderr"
+  a exists "$FX/root/rues-arcade01/daily/app-$stamp_new.db"
+  return "$bad"
+}
+check "A failed encryption discards the snapshot" encryption_fails
+
+mixed_registry() {
+  new_case
+  write_conf "$ENC_CONF" "rues-arcade01 102"
+  node run
+  a test $? -eq 0
+  a count "$FX/root/firefly01/daily" '*.db.age' 1
+  a count "$FX/root/firefly01/daily" '*.meta' 1
+  a count "$FX/root/firefly01/daily" '*.db' 0
+  a count "$FX/root/rues-arcade01/daily" '*.db' 1
+  a count "$FX/root/rues-arcade01/daily" '*.db.age' 0
+  a has "$FX/stderr" "firefly01: ok"
+  a has "$FX/stderr" "rues-arcade01: ok"
+  return "$bad"
+}
+check "A mixed registry handles each guest by its flag" mixed_registry
+
+missing_recipient() {
+  new_case
+  write_conf "firefly01 103 encrypt=" "rues-arcade01 102"
+  node run
+  a test $? -ne 0
+  a has "$FX/stderr" "firefly01: FAILED (no age recipient)"
+  a absent "$FX/guest/103$snapdir"
+  a absent "$FX/age.log"
+  a exists "$FX/root/rues-arcade01/daily/app-$stamp_new.db"
+  a has "$FX/stderr" "rues-arcade01: ok"
+  return "$bad"
+}
+check "A missing recipient fails only that guest" missing_recipient
+
+encrypted_pre_deploy_once() {
+  new_case
+  write_conf "$ENC_CONF"
+  guest_snap 103 pre-deploy app 20261001T010000Z
+  guest_snap 103 pre-deploy app 20261002T010000Z
+  guest_snap 103 pre-deploy app 20261003T010000Z
+  node_snap_enc firefly01 pre-deploy app 20261001T010000Z
+  node_snap_enc firefly01 pre-deploy app 20261002T010000Z-corrupt
+  node run
+  a test $? -eq 0
+  local d=$FX/root/firefly01/pre-deploy
+  a exists "$d/app-20261003T010000Z.db.age"
+  a exists "$d/app-20261003T010000Z.meta"
+  a has "$d/app-20261001T010000Z.db.age" "ciphertext"
+  a test "$(grep -c 'pre-deploy/.*\.db$' "$FX/pull.log")" -eq 1
+  a no_plaintext
+  return "$bad"
+}
+check "Encrypted pre-deploy snapshots are copied once" encrypted_pre_deploy_once
+
+encrypted_pre_deploy_corrupt() {
+  new_case
+  write_conf "$ENC_CONF"
+  guest_snap 103 pre-deploy app 20261001T010000Z
+  echo "GUEST CORRUPT" >"$FX/guest/103$snapdir/pre-deploy/app-20261001T010000Z.db"
+  node run
+  a test $? -eq 0
+  local d=$FX/root/firefly01/pre-deploy
+  a exists "$d/app-20261001T010000Z-corrupt.db.age"
+  a exists "$d/app-20261001T010000Z-corrupt.meta"
+  a absent "$d/app-20261001T010000Z.db.age"
+  a has "$FX/stderr" "warning"
+  a has "$FX/stderr" "app-20261001T010000Z-corrupt.db.age"
+  a no_plaintext
+  return "$bad"
+}
+check "A corrupt encrypted pre-deploy snapshot is kept marked" encrypted_pre_deploy_corrupt
+
+encrypted_rotation() {
+  new_case
+  write_conf "$ENC_CONF"
+  local s d=$FX/root/firefly01/daily
+  for s in $(stamps 1 14); do node_snap_enc firefly01 daily app "$s"; done
+  node_snap_enc firefly01 daily app 20260801T030000Z-corrupt
+  node_snap_enc firefly01 daily app 20260915T030000Z-corrupt
+  node run
+  a test $? -eq 0
+  a count "$d" '*-corrupt.db.age' 2
+  a count "$d" '*.db.age' 16
+  a absent "$d/app-20260901T030000Z.db.age"
+  a absent "$d/app-20260901T030000Z.meta"
+  a exists "$d/app-20260902T030000Z.db.age"
+  a exists "$d/app-$stamp_new.db.age"
+  a exists "$d/app-20260801T030000Z-corrupt.meta"
+  return "$bad"
+}
+check "Rotation counts encrypted snapshots" encrypted_rotation
+
+encrypted_locate() {
+  new_case
+  write_conf "$ENC_CONF"
+  node_snap_enc firefly01 pre-deploy app 20261003T010000Z
+  local f=$FX/root/firefly01/pre-deploy/app-20261003T010000Z.db.age
+  node locate firefly01 app-20261003T010000Z.db.age
+  a test $? -eq 0
+  a test "$(head -1 "$FX/stdout")" = "$f"
+  a test "$(sed -n '2,$p' "$FX/stdout")" = "node meta 20261003T010000Z"
+  node locate firefly01 pre-deploy/app-20261003T010000Z.db.age
+  a test $? -eq 0
+  a test "$(head -1 "$FX/stdout")" = "$f"
+  node locate firefly01 app-20261003T010000Z.db
+  a test $? -ne 0
+  a has "$FX/stderr" "not found"
+  a has "$FX/stderr" "pre-deploy/app-20261003T010000Z.db.age"
+  return "$bad"
+}
+check "Locate finds and lists encrypted snapshots" encrypted_locate
+
+encrypted_pre_restore() {
+  new_case
+  write_conf "$ENC_CONF"
+  node pre-restore firefly01 103
+  a test $? -eq 0
+  a test "$(cat "$FX/stdout")" = "app-$stamp_new.db.age"
+  a exists "$FX/root/firefly01/pre-restore/app-$stamp_new.db.age"
+  a exists "$FX/root/firefly01/pre-restore/app-$stamp_new.meta"
+  a no_plaintext
+  return "$bad"
+}
+check "An encrypted pre-restore snapshot is stored as ciphertext" encrypted_pre_restore
+
+# --- encrypted backups: node playbook preflight ---------------------------------
+
+GUEST_E='        guest_e:
+          lxc_ctid: 104
+          sqlite_backups: {service: e, unit: e.service, owner: e, group: e, databases: [/var/lib/e/e.db], encrypt: true, age_recipient: age1fixture}'
+GUEST_E_NOKEY='        guest_n:
+          lxc_ctid: 105
+          sqlite_backups: {service: n, unit: n.service, owner: n, group: n, databases: [/var/lib/n/n.db], encrypt: true}'
+
+encrypted_reaches_config() {
+  new_case
+  fixture_inv "$GUEST_A" "$GUEST_E"
+  mkdir -p "$FX/roles"
+  command cp -r ansible/roles/sqlite_backup "$FX/roles/sqlite_backup"
+  printf -- '---\n' >"$FX/roles/sqlite_backup/tasks/install.yml"
+  ANSIBLE_ROLES_PATH=$FX/roles play
+  a test $? -eq 0
+  a has "$FX/play.out" '"guest_e 104 encrypt=age1fixture"'
+  a has "$FX/play.out" '"guest_a 101"'
+  # the config task is no_log, so render the template over the guest list the preflight printed
+  local guests
+  guests=$(sed -n 's/^ *"\(guest_[a-z] [0-9]*\( encrypt=[^"]*\)\?\)",\?$/\1/p' "$FX/play.out")
+  a python3 - ansible/roles/sqlite_backup/templates/homelab-sqlite-backup.conf.j2 "$guests" <<'PY'
+import sys, jinja2
+t = jinja2.Template(open(sys.argv[1]).read())
+out = t.render(ansible_managed="x", sqlite_backup_guests=sys.argv[2].splitlines(), sqlite_backup_root="/r",
+               sqlite_backup_keep_daily=1, sqlite_backup_keep_pre_deploy=1, sqlite_backup_keep_pre_restore=1,
+               sqlite_backup_snapshot_cmd="/s", sqlite_backup_guest_timeout=1, sqlite_backup_tmp_dir="/t").splitlines()
+for want in ("GUEST=guest_e 104 encrypt=age1fixture", "GUEST=guest_a 101"):
+    if want not in out:
+        sys.exit(f"{want!r} not in {out}")
+PY
+  a python3 - ansible/roles/sqlite_backup/tasks/install.yml <<'PY'
+import sys, yaml
+names = [n for t in yaml.safe_load(open(sys.argv[1])) for n in t.get("ansible.builtin.apt", {}).get("name", [])]
+if "age" not in names:
+    sys.exit(f"age missing from {names}")
+PY
+  return "$bad"
+}
+check "Encrypted entries reach the node config with their recipient" encrypted_reaches_config
+
+encrypted_without_recipient_preflight() {
+  new_case
+  fixture_inv "$GUEST_A" "$GUEST_E_NOKEY"
+  play
+  a test $? -ne 0
+  a has "$FX/play.out" "guest_n registers sqlite_backups with encrypt: true but no"
+  a not_has "$FX/play.out" "sqlite_backup : Ensure"
+  return "$bad"
+}
+extra "Encrypted host without a recipient fails the preflight naming the host" encrypted_without_recipient_preflight
+
+# --- encrypted backups: restore --------------------------------------------------
+
+# enc_restore_inv   a restore fixture whose host is registered encrypted, with a
+# fetched ciphertext at $FX/located.db (the stub age decrypts it to "plain data")
+enc_restore_inv() {
+  restore_inv "$FX/live/a.db"
+  sed -i "s/owner: a, group: a,/owner: $(id -un), group: $(id -gn), encrypt: true, age_recipient: age1fixture, healthz_url: 'http:\/\/127.0.0.1:9\/healthz',/" "$FX/inv/hosts.yml"
+  { echo "age-encryption.org/v1 stub"; echo "plain data" | base64; } >"$FX/located.db"
+  mkdir -p "$FX/localtmp" "$FX/live"
+}
+# enc_restore_play <identity or empty> [extra args]
+enc_restore_play() {
+  local id=$1
+  shift
+  local -a idarg=()
+  [ -n "$id" ] && idarg=(-e "sqlite_restore_age_identity=$id")
+  sed 's/delay: 3/delay: 0/' ansible/playbooks/00_OPERATIONAL/sqlite_restore.yml >"$FX/restore.yml"
+  PATH=$FX/sysbin:$PATH ansible-playbook -i "$FX/inv/hosts.yml" "$FX/restore.yml" \
+    -e "sqlite_restore_node_cmd=$FX/node-cmd" -e "sqlite_restore_local_tmp=$FX/localtmp" \
+    -e sqlite_restore_snapshot=a-20261001T030000Z.db.age "${idarg[@]}" "$@" >"$FX/play.out" 2>&1
+}
+
+restore_missing_key() {
+  new_case
+  enc_restore_inv
+  enc_restore_play ""
+  a test $? -ne 0
+  a has "$FX/play.out" "sqlite_restore_age_identity"
+  a has "$FX/play.out" "host_vars/guest_a/vault.yml"
+  a not_has "$FX/play.out" "Save the current database"
+  a not_has "$FX/play.out" "Stop the service"
+  a absent "$FX/node.log"
+  a absent "$FX/age.log"
+  a test -z "$(find "$FX/localtmp" -mindepth 1 2>/dev/null)"
+  return "$bad"
+}
+check "Missing key fails before the unit stops" restore_missing_key
+
+restore_wrong_key() {
+  new_case
+  enc_restore_inv
+  touch "$FX/age_decrypt_fail"
+  enc_restore_play "AGE-SECRET-KEY-FIXTURE"
+  a test $? -ne 0
+  a has "$FX/age.log" "-d"
+  a not_has "$FX/play.out" "Save the current database"
+  a not_has "$FX/play.out" "Stop the service"
+  a absent "$FX/node.log"
+  a not_has "$FX/systemctl.log" "stop "
+  a test -z "$(find "$FX/localtmp" -mindepth 1 2>/dev/null)"
+  a not_has "$FX/play.out" "AGE-SECRET-KEY-FIXTURE"
+  a has "$FX/play.out" "no identity matched any of the recipients"
+  return "$bad"
+}
+check "Wrong key fails before the unit stops" restore_wrong_key
+
+restore_no_age() {
+  new_case
+  enc_restore_inv
+  sed 's/delay: 3/delay: 0/; s/\[age, --version\]/[age-not-installed-here, --version]/' ansible/playbooks/00_OPERATIONAL/sqlite_restore.yml >"$FX/restore.yml"
+  PATH=$FX/sysbin:$PATH ansible-playbook -i "$FX/inv/hosts.yml" "$FX/restore.yml" \
+    -e "sqlite_restore_node_cmd=$FX/node-cmd" -e sqlite_restore_age_identity=x \
+    -e sqlite_restore_snapshot=a-20261001T030000Z.db.age >"$FX/play.out" 2>&1
+  a test $? -ne 0
+  a has "$FX/play.out" '`age` is not installed'
+  a not_has "$FX/play.out" "Stop the service"
+  a absent "$FX/node.log"
+  return "$bad"
+}
+extra "Missing age on the workstation fails before the unit stops" restore_no_age
+
+# health_stub   serves /healthz on a free port; sets $health_pid and $health_port
+health_stub() {
+  local www=$FX/www i
+  mkdir -p "$www"
+  echo ok >"$www/healthz"
+  (cd "$www" && exec python3 -c 'import http.server, sys
+s = http.server.HTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
+open(sys.argv[1], "w").write(str(s.server_port))
+s.serve_forever()' "$FX/port" >/dev/null 2>&1) &
+  health_pid=$!
+  for i in $(seq 1 100); do [ -s "$FX/port" ] && break; sleep 0.1; done
+  health_port=$(cat "$FX/port")
+}
+
+restore_decrypted_to_guest() {
+  new_case
+  enc_restore_inv
+  # a registry group other than the primary one and a mode other than the default 0640, so a task that
+  # drops owner/group/mode leaves the file visibly different
+  local grp
+  grp=$(id -Gn | tr ' ' '\n' | grep -vx "$(id -gn)" | head -n1)
+  grp=${grp:-$(id -gn)}
+  sed -i "s/group: $(id -gn),/group: $grp, mode: '0600',/" "$FX/inv/hosts.yml"
+  health_stub
+  sed -i "s/127.0.0.1:9/127.0.0.1:$health_port/" "$FX/inv/hosts.yml"
+  touch "$FX/push_ok"
+  enc_restore_play "AGE-SECRET-KEY-FIXTURE"
+  local rc=$?
+  kill "$health_pid" 2>/dev/null
+  a test "$rc" -eq 0
+  a absent "$FX/push.log"
+  a has "$FX/live/a.db" "plain data"
+  a test "$(stat -c %U "$FX/live/a.db")" = "$(id -un)"
+  a test "$(stat -c %G "$FX/live/a.db")" = "$grp"
+  a test "$(stat -c %a "$FX/live/a.db")" = "600"
+  a has "$FX/age.log" "-d"
+  a has "$FX/node.log" "pre-restore guest_a 101 a-20261001T030000Z.db.age"
+  a grep -q "stop homelab-fixture-none.service" "$FX/systemctl.log"
+  a test "$(grep -v show "$FX/systemctl.log" | tail -1)" = "start homelab-fixture-none.service"
+  a has "$FX/play.out" "Wait for /healthz through nginx"
+  a test -z "$(find "$FX/localtmp" -mindepth 1 2>/dev/null)"
+  return "$bad"
+}
+check "Decrypted snapshot goes to the guest, not through the node" restore_decrypted_to_guest
+
+restore_plain_unchanged() {
+  new_case
+  local db=$FX/live/a.db
+  restore_inv "$db"
+  mkdir -p "$FX/live"
+  sed -i "s/owner: a, group: a,/owner: $(id -un), group: $(id -gn), healthz_url: 'http:\/\/127.0.0.1:9\/healthz',/" "$FX/inv/hosts.yml"
+  health_stub
+  sed -i "s/127.0.0.1:9/127.0.0.1:$health_port/" "$FX/inv/hosts.yml"
+  touch "$FX/push_ok"
+  sed 's/delay: 3/delay: 0/' ansible/playbooks/00_OPERATIONAL/sqlite_restore.yml >"$FX/restore.yml"
+  PATH=$FX/sysbin:$PATH ansible-playbook -i "$FX/inv/hosts.yml" "$FX/restore.yml" \
+    -e "sqlite_restore_node_cmd=$FX/node-cmd" -e sqlite_restore_snapshot=a-20261001T030000Z.db >"$FX/play.out" 2>&1
+  local rc=$?
+  kill "$health_pid" 2>/dev/null
+  a test "$rc" -eq 0
+  a absent "$FX/age.log"
+  a has "$FX/push.log" "push 101 $FX/located.db $db"
+  a has "$db" "pushed"
+  a has "$FX/node.log" "pre-restore guest_a 101 a-20261001T030000Z.db"
+  a grep -q "stop homelab-fixture-none.service" "$FX/systemctl.log"
+  a test "$(grep -v show "$FX/systemctl.log" | tail -1)" = "start homelab-fixture-none.service"
+  a has "$FX/play.out" "Wait for /healthz through nginx"
+  return "$bad"
+}
+check "Plain restores are unchanged" restore_plain_unchanged
 
 exit "$failed"

@@ -23,7 +23,7 @@
     # --accept-dns=false, so it may not resolve or reach its own service.
     - name: Check the backend health
       ansible.builtin.uri:
-        url: "{{ item['target'] }}/healthz"
+        url: "{{ item['target'] }}{{ item['health_path'] }}"
         status_code: 200
         timeout: "{{ tailscale_services_healthz_timeout }}"
       register: tailscale_services_health
@@ -36,7 +36,7 @@
     - name: Ensure every backend answered
       ansible.builtin.fail:
         msg: >-
-          svc:{{ item['item']['name'] }} backend {{ item['item']['target'] }}/healthz
+          svc:{{ item['item']['name'] }} backend {{ item['item']['target'] }}{{ item['item']['health_path'] }}
           did not answer 200 (status {{ item['status'] | default('none') }}) {{ item['msg'] | default('') }}
       when: item['status'] | default(-1) | int != 200
       loop: "{{ tailscale_services_health['results'] }}"

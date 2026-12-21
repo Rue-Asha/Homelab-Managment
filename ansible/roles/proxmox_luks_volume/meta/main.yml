@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT-0
+---
+galaxy_info:
+  author: Rue Asha
+  description: >-
+    LUKS2-encrypted data volume for one Proxmox LXC: a thin LV on the node,
+    opened and mounted by hand with a vaulted passphrase, bound into the guest
+    with raw lxc.mount.entry keys. Run by hand from the workstation.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - proxmox
+    - lxc
+    - luks
+    - encryption
+
+dependencies: []

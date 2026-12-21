@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Render the importer environment file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ firefly_importer_env_file }}"
+    owner: root
+    group: "{{ firefly_importer_group }}"
+    mode: "0640"
+  no_log: true
+  notify: Restart php-fpm for firefly-importer
+
+- name: Render the php-fpm pool
+  ansible.builtin.template:
+    src: pool.conf.j2
+    dest: "{{ firefly_importer_pool_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart php-fpm for firefly-importer

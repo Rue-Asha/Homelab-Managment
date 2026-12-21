@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT-0
+---
+# no_log hides the passphrase but also the script's error line, so the result
+# is checked by the assert below, which shows stderr (never the passphrase).
+- name: Create, open and mount the volume
+  ansible.builtin.command:
+    argv: >-
+      {{ [proxmox_luks_volume_script, 'create', proxmox_luks_volume_name,
+          proxmox_luks_volume_vg, proxmox_luks_volume_thinpool,
+          proxmox_luks_volume_size, proxmox_luks_volume_mountpoint,
+          proxmox_luks_volume_owner]
+         + (proxmox_luks_volume_binds | map(attribute='src') | list) }}
+    stdin: "{{ proxmox_luks_volume_passphrase }}"
+  register: proxmox_luks_volume_create
+  changed_when: proxmox_luks_volume_create.stdout is search('^changed:', multiline=True)
+  failed_when: false
+  no_log: true
+  delegate_to: "{{ proxmox_node_ip }}"
+  become: true
+
+- name: Assert the volume was created, opened and mounted
+  ansible.builtin.assert:
+    that: proxmox_luks_volume_create.rc in [0]
+    quiet: true
+    fail_msg: >-
+      {{ proxmox_luks_volume_create.stderr | default('') }}
+      (homelab-luks-volume create on {{ proxmox_node_ip }})
+  when: proxmox_luks_volume_create is not skipped

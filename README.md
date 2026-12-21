@@ -14,13 +14,17 @@ its own lightweight LXC, and a playbook is the only way in.
 |---|---|
 | `nginx` | Host-level reverse proxy in front of each web service |
 | `nodejs` | Runtime for the SvelteKit services below |
+| `php` | PHP-FPM runtime (Sury repo) for Firefly III and its importer |
 | `life_manager` | Deploys [Life-Manager](https://github.com/Rue-Asha/Life-Manager) |
 | `rues_arcade` | Deploys [Rues-Arcade](https://github.com/Rue-Asha/Rues-Arcade) |
 | `rues_cooking_hub` | Deploys [Rues-Cooking-Hub](https://github.com/Rue-Asha/Rues-Cooking-Hub) |
 | `creative_archive` | Deploys [Creative-Archive](https://github.com/Rue-Asha/Creative-Archive) |
 | `notes_archive` | Deploys [Notes-Archive](https://github.com/Rue-Asha/Notes-Archive) |
+| `firefly` | Deploys [Firefly III](https://www.firefly-iii.org/) from its pinned release on `firefly01`, `02_SERVICES/firefly.yml` (`docs/firefly.md`) |
+| `firefly_importer` | Deploys the Firefly III Data Importer next to Firefly; skipped until its access token is vaulted (`docs/firefly.md`) |
 | `common` | Base host hardening shared by every guest |
 | `guest_bootstrap` | First run on a fresh guest: `ansible` user + sudo |
+| `proxmox_luks_volume` | LUKS-encrypted data volume of `firefly01` on the node, bound into the guest; `00_OPERATIONAL/firefly_volume.yml` and `firefly_unlock.yml`, by hand (`docs/firefly.md`) |
 | `proxmox_lxc_tun` | `/dev/net/tun` passthrough on the node, play 1 of `01_BASE_CONFIGURATION/tailscale.yml` |
 | `tailscale_services` | Tailscale Services (HTTPS names for the apps) on `tailscale01`, `02_SERVICES/tailnet-services.yml`, run by CD (`docs/tailscale-https.md`) |
 | `tailscale` | Subnet router on `tailscale01`, play 2 of `01_BASE_CONFIGURATION/tailscale.yml`; operator run from the workstation, never by CD (`docs/tailscale-subnet-router.md`) |

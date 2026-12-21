@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Mount entries only take effect on the next container start. A stopped
+# container picks them up when firefly_unlock.yml starts it; a running one is
+# rebooted (graceful shutdown, then start).
+- name: Read the container status for the data volume mounts
+  ansible.builtin.command: "pct status {{ lxc_ctid }}"
+  register: proxmox_luks_volume_ct_status
+  changed_when: false
+  delegate_to: "{{ proxmox_node_ip }}"
+  become: true
+
+- name: Restart the container for the data volume mounts
+  ansible.builtin.command: "pct reboot {{ lxc_ctid }}"
+  changed_when: true
+  when: proxmox_luks_volume_ct_status.stdout | default('') is search('running')
+  delegate_to: "{{ proxmox_node_ip }}"
+  become: true

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Smoke check on every run. The restart notified earlier has to have happened
+# before the request proves anything about the new release.
+- name: Restart php-fpm now if this run changed the importer
+  ansible.builtin.meta: flush_handlers
+
+- name: Check the importer through nginx, rolling back on failure
+  block:
+    - name: Request the importer through nginx
+      ansible.builtin.uri:
+        url: "{{ firefly_importer_smoke_url }}"
+        headers: "{{ firefly_importer_smoke_headers }}"
+        status_code: "{{ range(200, 300) | list }}"
+      register: firefly_importer_smoke
+      until: firefly_importer_smoke is succeeded
+      retries: "{{ firefly_importer_smoke_retries }}"
+      delay: "{{ firefly_importer_smoke_delay }}"
+
+  rescue:
+    # Only a run that swapped `current` has something to undo.
+    - name: Decide whether there is a release to roll back to
+      ansible.builtin.set_fact:
+        firefly_importer_rolling_back: >-
+          {{ (firefly_importer_redeploy | bool) and (firefly_importer_previous_release | default('') | length > 0) }}
+
+    - name: Point current back at the previous release
+      ansible.builtin.file:
+        src: "{{ firefly_importer_previous_release }}"
+        dest: "{{ firefly_importer_current_link }}"
+        state: link
+        owner: "{{ firefly_importer_user }}"
+        group: "{{ firefly_importer_group }}"
+        force: true
+      when: firefly_importer_rolling_back | bool
+      notify: Restart php-fpm for firefly-importer
+
+    - name: Restart php-fpm on the previous release
+      ansible.builtin.meta: flush_handlers
+
+    - name: Fail the run
+      ansible.builtin.fail:
+        msg: >-
+          {{ firefly_importer_smoke_url }} did not answer 2xx within
+          {{ firefly_importer_smoke_retries }} x {{ firefly_importer_smoke_delay }}s for
+          {{ firefly_importer_version }} ({{ firefly_importer_release_dir | default(firefly_importer_previous_release | default('no release')) }}).
+          {{ ('Rolled back to ' ~ firefly_importer_previous_release ~ '.') if firefly_importer_rolling_back | bool
+             else 'Nothing was rolled back: no previous release, or this run did not deploy one.' }}

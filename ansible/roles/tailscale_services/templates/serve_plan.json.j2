@@ -5,14 +5,14 @@
 {% set port = tailscale_services_https_port | string %}
 {% set out = namespace(wanted=[], todo=[]) %}
 {% for svc in tailscale_services_services if not tailscale_services_only or svc['name'] in tailscale_services_only %}
-{% set target = 'http://' ~ hostvars[svc['host']]['ansible_host'] ~ ':' ~ tailscale_services_target_port %}
+{% set target = 'http://' ~ hostvars[svc['host']]['ansible_host'] ~ ':' ~ (svc['port'] | default(tailscale_services_target_port, true)) %}
 {% set entry = live['svc:' ~ svc['name']] | default({}, true) %}
 {% set https = ((entry.get('TCP') or {}).get(port) or {}).get('HTTPS') | default(false, true) %}
 {% set proxy = namespace(target='') %}
 {% for host, web in (entry.get('Web') or {}).items() if host is match('^' ~ (svc['name'] | regex_escape) ~ '\\.[^:]+:' ~ port ~ '$') %}
 {% set proxy.target = ((web.get('Handlers') or {}).get('/') or {}).get('Proxy') | default('', true) %}
 {% endfor %}
-{% set out.wanted = out.wanted + [{'name': svc['name'], 'target': target}] %}
+{% set out.wanted = out.wanted + [{'name': svc['name'], 'target': target, 'health_path': svc['health_path'] | default('/healthz', true)}] %}
 {% if not entry %}
 {% set out.todo = out.todo + [{'name': svc['name'], 'target': target, 'present': false, 'msg': 'missing: svc:' ~ svc['name']}] %}
 {% elif not https %}

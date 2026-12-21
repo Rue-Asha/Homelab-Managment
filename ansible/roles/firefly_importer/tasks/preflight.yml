@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT-0
+---
+# No no_log here: it would censor fail_msg and hide which variable is missing.
+- name: Assert every required vault variable is set
+  ansible.builtin.assert:
+    that:
+      - vars[item] is defined
+      - vars[item] | string | length > 0
+    fail_msg: >-
+      {{ item }} is not set. Add it to host_vars/firefly01/vault.yml (inline
+      vault string, appended last) and run 02_SERVICES/firefly.yml again.
+    quiet: true
+  loop: "{{ firefly_importer_required_vars }}"

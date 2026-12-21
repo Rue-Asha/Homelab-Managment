@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Configure Sury apt repository
+  ansible.builtin.import_tasks: repository.yml
+
+- name: Refresh apt cache before installing PHP
+  ansible.builtin.meta: flush_handlers
+
+- name: Install PHP
+  ansible.builtin.import_tasks: install.yml
+
+- name: Run php-fpm
+  ansible.builtin.import_tasks: service.yml

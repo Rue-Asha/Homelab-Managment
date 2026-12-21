@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Smoke check on every run, deploy or not. The php-fpm restart notified earlier
+# has to have happened before the request proves anything about the new release.
+- name: Restart php-fpm now if this run changed it
+  ansible.builtin.meta: flush_handlers
+
+- name: Check Firefly through nginx, rolling back on failure
+  block:
+    - name: Request Firefly's health URL through the reverse proxy
+      ansible.builtin.uri:
+        url: "{{ firefly_smoke_url }}"
+        headers: "{{ firefly_smoke_headers }}"
+        status_code: "{{ range(200, 300) | list }}"
+      register: firefly_smoke
+      until: firefly_smoke is succeeded
+      retries: "{{ firefly_smoke_retries }}"
+      delay: "{{ firefly_smoke_delay }}"
+
+  rescue:
+    # Only a run that swapped `current` has something to undo. Migrations are not
+    # undone: after one, recovery is the pre-deploy snapshot (docs/firefly.md).
+    - name: Decide whether there is a release to roll back to
+      ansible.builtin.set_fact:
+        firefly_rolling_back: >-
+          {{ (firefly_redeploy | bool) and (firefly_previous_release | default('') | length > 0) }}
+
+    - name: Roll back to the release that was active before this run
+      when: firefly_rolling_back | bool
+      block:
+        - name: Point current back at the previous release
+          ansible.builtin.file:
+            src: "{{ firefly_previous_release }}"
+            dest: "{{ firefly_current_link }}"
+            state: link
+            owner: "{{ firefly_user }}"
+            group: "{{ firefly_group }}"
+            force: true
+
+        - name: Restart php-fpm on the previous release
+          ansible.builtin.systemd:
+            name: "{{ php_fpm_service }}"
+            state: restarted
+
+    - name: Fail the run
+      ansible.builtin.fail:
+        msg: >-
+          {{ firefly_smoke_url }} did not answer 2xx within
+          {{ firefly_smoke_retries }} x {{ firefly_smoke_delay }}s for
+          {{ firefly_version }} ({{ firefly_release_dir | default(firefly_previous_release | default('no release')) }}).
+          {{ ('Rolled back to ' ~ firefly_previous_release ~ '.') if firefly_rolling_back | bool
+             else 'Nothing was rolled back: no previous release, or this run did not deploy one.' }}

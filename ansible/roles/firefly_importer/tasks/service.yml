@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT-0
+---
+# The php role installs the service; the importer's pool is picked up on the
+# restart its config and release tasks notify.
+- name: Ensure php-fpm is enabled and running
+  ansible.builtin.service:
+    name: "{{ firefly_importer_php_fpm_service }}"
+    enabled: true
+    state: started

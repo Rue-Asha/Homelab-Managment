@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Install PHP-FPM, CLI and extensions
+  ansible.builtin.apt:
+    name: "{{ php_packages }}"
+    state: present
+    cache_valid_time: 3600

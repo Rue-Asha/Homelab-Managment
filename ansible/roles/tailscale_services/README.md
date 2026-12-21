@@ -18,7 +18,7 @@ its own. Joining the tailnet stays with `01_BASE_CONFIGURATION/tailscale.yml`.
    services (`templates/serve_plan.json.j2`, an in-memory comparison, nothing is written to
    disk). A service is correct when `Services["svc:<name>"].TCP["443"].HTTPS` is true and its
    `Web["<name>.<tailnet>:443"].Handlers["/"].Proxy` is the LAN target. Only services that
-   differ are touched: `tailscale serve --service=svc:<name> --https=443 --bg http://<LAN IP>:80`,
+   differ are touched: `tailscale serve --service=svc:<name> --https=443 --bg http://<LAN IP>:<port>`,
    then `tailscale serve advertise svc:<name>`. A service that exists in HTTP mode or with
    another target gets `tailscale serve clear svc:<name>` first (`serve --https` refuses a port
    that already serves "http"), and a live service that is not declared in `tailscale_services_services` is cleared. Wanted
@@ -27,7 +27,7 @@ its own. Joining the tailnet stays with `01_BASE_CONFIGURATION/tailscale.yml`.
    HTTPS listeners; `serve set-config --all` with `"tcp:443": "http://<ip>:80"` creates a
    plain-HTTP listener. The role uses neither.
 3. `verify.yml`: reads the status again and fails naming any service that is missing, not in
-   HTTPS mode, aimed at another target or unexpected, then requests `<target>/healthz` from
+   HTTPS mode, aimed at another target or unexpected, then requests `<target><health_path>` (default `/healthz`) from
    `tailscale01` for each service and fails naming the service and its target unless it
    answers 200. The probe goes to the LAN target Serve proxies to, not through the ts.net
    name, because `tailscale01` runs `--accept-dns=false`. A dry run (`--check`) skips it.
@@ -39,12 +39,12 @@ deploy says which backend is down.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `tailscale_services_services` | `[]` | `{name, host}` pairs; `host` is an inventory name whose `ansible_host` (from `hosts.auto.tfvars`) is the target. Set in `host_vars/tailscale01/vars.yml`. |
+| `tailscale_services_services` | `[]` | `{name, host}` entries; `host` is an inventory name whose `ansible_host` (from `hosts.auto.tfvars`) is the target. Optional `port` (default `tailscale_services_target_port`) and `health_path` (default `/healthz`) per entry. Set in `host_vars/tailscale01/vars.yml`. |
 | `tailscale_services_only` | `[]` | Restrict applying and verifying to these declared service names (the pilot); empty means all. Other declared services are left untouched, an undeclared name fails the play in preflight. |
 | `tailscale_services_min_version` | `1.86.0` | Oldest client with Tailscale Services. |
-| `tailscale_services_target_port` | `80` | Port of each app's nginx on the LAN. |
+| `tailscale_services_target_port` | `80` | Default port of each app's nginx on the LAN, for entries without `port`. |
 | `tailscale_services_https_port` | `443` | Port the Service listens on. |
-| `tailscale_services_healthz_timeout` | `5` | Seconds a backend gets to answer `/healthz`. |
+| `tailscale_services_healthz_timeout` | `5` | Seconds a backend gets to answer its health path. |
 
 Pilot with one service (safe after the rollout too: the other declared services stay live and untouched):
 

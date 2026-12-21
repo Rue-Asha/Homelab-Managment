@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT-0
+---
+# One php-fpm serves every PHP app on the host (design D3); the name is unique
+# to this role so another app role's handler never collides with it.
+- name: Restart php-fpm for firefly
+  ansible.builtin.systemd:
+    name: "{{ php_fpm_service }}"
+    state: restarted

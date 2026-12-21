@@ -331,6 +331,37 @@ if "sqlite_snapshot" not in roles or roles.index("sqlite_snapshot") > roles.inde
 PY
 )
 
+# firefly_registered   encrypted entry of firefly01
+t_firefly_registered() (
+  f=ansible/inventory/host_vars/firefly01/vars.yml
+  [ -f "$f" ] || { echo "missing $f"; exit 1; }
+  python3 - <<'PY'
+import sys, yaml
+reg = yaml.safe_load(open("ansible/inventory/host_vars/firefly01/vars.yml")).get("sqlite_backups")
+if not reg:
+    sys.exit("firefly01: no sqlite_backups")
+want = {"unit": "php8.5-fpm.service", "owner": "firefly", "databases": ["/var/lib/firefly/firefly.db"],
+        "healthz_url": "http://127.0.0.1/health", "encrypt": True}
+for k, v in want.items():
+    if reg.get(k) != v:
+        sys.exit(f"firefly01: {k} is {reg.get(k)!r}, expected {v!r}")
+if not str(reg.get("age_recipient", "")).startswith("age1"):
+    sys.exit("firefly01: age_recipient does not start with age1")
+PY
+)
+
+t_firefly_playbook_order() (
+  f=ansible/playbooks/02_SERVICES/firefly.yml
+  [ -f "$f" ] || { echo "missing $f"; exit 1; }
+  python3 - <<'PY'
+import sys, yaml
+roles = [r if isinstance(r, str) else r.get("role") for r in yaml.safe_load(open("ansible/playbooks/02_SERVICES/firefly.yml"))[0]["roles"]]
+for role in ("firefly", "firefly_importer"):
+    if "sqlite_snapshot" not in roles or role not in roles or roles.index("sqlite_snapshot") > roles.index(role):
+        sys.exit(f"sqlite_snapshot not before {role}: {roles}")
+PY
+)
+
 check "Pre-deploy snapshot is written" t_pre_deploy_written
 check "First deploy without a database" t_first_deploy
 check "Failed snapshot fails the run" t_failed_snapshot
@@ -353,5 +384,7 @@ check "Notes-Archive is registered" t_host_registered notes-archive01 notes-arch
 check "The Rues-Cooking-Hub playbook runs the snapshot role before its service role" t_playbook_runs_snapshot_first rues-cooking-hub rues_cooking_hub
 check "The Creative-Archive playbook runs the snapshot role before its service role" t_playbook_runs_snapshot_first creative-archive creative_archive
 check "The Notes-Archive playbook runs the snapshot role before its service role" t_playbook_runs_snapshot_first notes-archive notes_archive
+check "Firefly is registered encrypted" t_firefly_registered
+check "The Firefly playbook runs the snapshot role before its service roles" t_firefly_playbook_order
 
 exit "$failed"

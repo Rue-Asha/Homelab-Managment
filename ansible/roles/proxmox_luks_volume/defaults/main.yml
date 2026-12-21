@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Encrypted data volume of one guest: a LUKS2 thin LV on the Proxmox node,
+# opened at /dev/mapper/<name>, mounted at the mount point and bound into the
+# guest with raw lxc.mount.entry keys. The play targets the guest and
+# delegates every task to proxmox_node_ip. Set per host, e.g.
+# host_vars/firefly01/vars.yml.
+proxmox_luks_volume_name: "{{ inventory_hostname }}-data"
+proxmox_luks_volume_vg: pve
+proxmox_luks_volume_thinpool: data
+proxmox_luks_volume_size: 10G
+proxmox_luks_volume_mountpoint: "/mnt/{{ proxmox_luks_volume_name }}"
+
+# Owner of the bind sources: the guest's root as mapped by an unprivileged LXC.
+proxmox_luks_volume_owner: "100000:100000"
+
+# One subdir of the mount point per entry, bound to an absolute guest path:
+#   - {src: firefly, dest: /var/lib/firefly}
+proxmox_luks_volume_binds: []
+
+# proxmox_luks_volume_passphrase has no default: it comes from the guest's
+# vault.yml and only ever reaches the script on stdin.
+
+proxmox_luks_volume_script: /usr/local/sbin/homelab-luks-volume
+proxmox_luks_volume_lxc_conf_dir: /etc/pve/lxc

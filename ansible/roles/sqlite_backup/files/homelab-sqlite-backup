@@ -2,8 +2,10 @@
 # Node-side SQLite backup: collects snapshots from registered guests via pct.
 #   homelab-sqlite-backup run
 #   homelab-sqlite-backup pre-restore <host> <ctid> [<snapshot.db to keep>]
-#   homelab-sqlite-backup locate <host> <snapshot.db>
-# Config: key=value file (never sourced), see docs/backups.md.
+#   homelab-sqlite-backup locate <host> <snapshot.db|snapshot.db.age>
+# Config: key=value file (never sourced), see docs/backups.md. A guest line is
+# GUEST=<host> <ctid>[ encrypt=<age recipient>]; encrypted guests keep only
+# <name>.db.age on the node.
 
 set -uo pipefail
 export LC_ALL=C
@@ -16,13 +18,16 @@ KEEP_PRE_DEPLOY=10
 KEEP_PRE_RESTORE=10
 SNAPSHOT_CMD=/usr/local/sbin/sqlite-snapshot
 GUEST_TIMEOUT=300
+TMP_DIR=/run/homelab-sqlite-backup
 GUESTS=()
 
 load_conf() {
-  local key value
-  while IFS='=' read -r key value; do
+  local line key value
+  while IFS= read -r line || [ -n "$line" ]; do
+    key=${line%%=*}
+    value=${line#*=}
     case $key in
-      BACKUP_ROOT|KEEP_DAILY|KEEP_PRE_DEPLOY|KEEP_PRE_RESTORE|SNAPSHOT_CMD|GUEST_TIMEOUT)
+      BACKUP_ROOT|KEEP_DAILY|KEEP_PRE_DEPLOY|KEEP_PRE_RESTORE|SNAPSHOT_CMD|GUEST_TIMEOUT|TMP_DIR)
         printf -v "$key" '%s' "$value" ;;
       GUEST) GUESTS+=("$value") ;;
     esac
@@ -31,6 +36,74 @@ load_conf() {
 
 reason=
 corrupt_kept=
+enc=
+recipient=
+
+# set_encryption <entry option>   sets $enc and $recipient from the guest line's third field
+set_encryption() {
+  enc=
+  recipient=
+  if [[ ${1:-} == encrypt=* ]]; then
+    enc=1
+    recipient=${1#encrypt=}
+  fi
+}
+
+# stored_name <name.db>   the name the node keeps: <name>.db.age for encrypted guests
+stored_name() { if [ -n "$enc" ]; then echo "$1.age"; else echo "$1"; fi; }
+
+# pull_encrypted <host> <ctid> <kind> <guest path of the .db> <keep_corrupt>
+# Same contract as pull_snapshot, but the plaintext only ever lives in a 0700
+# dir under $TMP_DIR (tmpfs) and is removed on every path; the node keeps
+# <stem>-<stamp>.db.age and the plaintext .meta, written under temp names and
+# renamed.
+pull_encrypted() {
+  local work rc
+  mkdir -p "$TMP_DIR" && chmod 0700 "$TMP_DIR" && work=$(mktemp -d "$TMP_DIR/pull.XXXXXX") || {
+    reason="cannot create a temp dir under $TMP_DIR"
+    return 1
+  }
+  pull_encrypted_in "$work" "$@"
+  rc=$?
+  command rm -rf "$work"
+  return "$rc"
+}
+
+pull_encrypted_in() {
+  local work=$1 host=$2 ctid=$3 kind=$4 src=$5 keep_corrupt=${6:-}
+  local dest=$BACKUP_ROOT/$host/$kind name=${5##*/}
+  local stem=${name%.db} result
+  mkdir -p "$dest" || { reason="cannot create $dest"; return 1; }
+  if ! timeout "$GUEST_TIMEOUT" pct pull "$ctid" "$src" "$work/db" ||
+    ! timeout "$GUEST_TIMEOUT" pct pull "$ctid" "${src%.db}.meta" "$work/meta"; then
+    reason="pct pull of $name failed"
+    return 1
+  fi
+  result=$(timeout "$GUEST_TIMEOUT" sqlite3 "$work/db" 'PRAGMA integrity_check;' 2>&1)
+  corrupt_kept=
+  if [ "$result" != ok ]; then
+    if [ -z "$keep_corrupt" ]; then
+      reason="integrity_check failed for $name"
+      return 1
+    fi
+    stem=$stem-corrupt
+    corrupt_kept=$stem.db.age
+    echo "warning: $host: $name failed the integrity check, kept as $kind/$corrupt_kept" >&2
+  fi
+  local tmp_age=$dest/.$stem.db.age.tmp tmp_meta=$dest/.$stem.meta.tmp
+  if ! timeout "$GUEST_TIMEOUT" age -r "$recipient" -o "$tmp_age" "$work/db"; then
+    command rm -f "$tmp_age"
+    corrupt_kept=
+    reason="age encryption of $name failed"
+    return 1
+  fi
+  cp -f "$work/meta" "$tmp_meta" && mv -f "$tmp_meta" "$dest/$stem.meta" && mv -f "$tmp_age" "$dest/$stem.db.age" || {
+    command rm -f "$tmp_age" "$tmp_meta" "$dest/$stem.meta"
+    corrupt_kept=
+    reason="cannot write $stem.db.age under $dest"
+    return 1
+  }
+}
 
 # pull_snapshot <host> <ctid> <kind> <guest path of the .db> [keep_corrupt]
 # Pulls .db and .meta under temp names, keeps them only if the db passes the
@@ -41,6 +114,10 @@ corrupt_kept=
 pull_snapshot() {
   local host=$1 ctid=$2 kind=$3 src=$4 keep_corrupt=${5:-}
   corrupt_kept=
+  if [ -n "$enc" ]; then
+    pull_encrypted "$host" "$ctid" "$kind" "$src" "$keep_corrupt"
+    return
+  fi
   local dest=$BACKUP_ROOT/$host/$kind name=${4##*/}
   local tmp_db=$dest/.$name.tmp tmp_meta=$dest/.${name%.db}.meta.tmp
   mkdir -p "$dest" || { reason="cannot create $dest"; return 1; }
@@ -81,9 +158,9 @@ pull_snapshot() {
 rotate() {
   local dir=$1 keep=$2 protect=${3:-} f name stem i
   local -A files=()
-  for f in "$dir"/*.db; do
+  for f in "$dir"/*.db "$dir"/*.db.age; do
     name=${f##*/}
-    [[ $name =~ ^(.+)-[0-9]{8}T[0-9]{6}Z\.db$ ]] || continue
+    [[ $name =~ ^(.+)-[0-9]{8}T[0-9]{6}Z\.db(\.age)?$ ]] || continue
     stem=${BASH_REMATCH[1]}
     files[$stem]+="$name"$'\n'
   done
@@ -91,7 +168,7 @@ rotate() {
     mapfile -t sorted < <(printf '%s' "${files[$stem]}" | sort)
     for ((i = 0; i < ${#sorted[@]} - keep; i++)); do
       [ "${sorted[$i]}" = "$protect" ] && continue
-      command rm -f "$dir/${sorted[$i]}" "$dir/${sorted[$i]%.db}.meta"
+      command rm -f "$dir/${sorted[$i]}" "$dir/${sorted[$i]%.db*}.meta"
     done
   done
 }
@@ -99,6 +176,10 @@ rotate() {
 # process_host <host> <ctid>   returns 1 with $reason set when the host failed
 process_host() {
   local host=$1 ctid=$2 paths names path name snap_dir
+  if [ -n "$enc" ] && [ -z "$recipient" ]; then
+    reason="no age recipient"
+    return 1
+  fi
   if ! paths=$(timeout "$GUEST_TIMEOUT" pct exec "$ctid" -- "$SNAPSHOT_CMD" daily); then
     reason="snapshot in guest $ctid failed"
     return 1
@@ -115,8 +196,8 @@ process_host() {
   fi
   while IFS= read -r name; do
     [ -n "$name" ] || continue
-    [ -e "$BACKUP_ROOT/$host/pre-deploy/$name" ] && continue
-    [ -e "$BACKUP_ROOT/$host/pre-deploy/${name%.db}-corrupt.db" ] && continue
+    [ -e "$BACKUP_ROOT/$host/pre-deploy/$(stored_name "$name")" ] && continue
+    [ -e "$BACKUP_ROOT/$host/pre-deploy/$(stored_name "${name%.db}-corrupt.db")" ] && continue
     pull_snapshot "$host" "$ctid" pre-deploy "$snap_dir/pre-deploy/$name" keep_corrupt || return 1
   done <<<"$names"
 
@@ -125,9 +206,10 @@ process_host() {
 }
 
 cmd_run() {
-  local entry host ctid failures=0
+  local entry host ctid opt failures=0
   for entry in "${GUESTS[@]}"; do
-    read -r host ctid <<<"$entry"
+    read -r host ctid opt <<<"$entry"
+    set_encryption "$opt"
     reason=
     if process_host "$host" "$ctid"; then
       echo "$host: ok" >&2
@@ -142,6 +224,16 @@ cmd_run() {
 cmd_pre_restore() {
   local host=${1:?usage: pre-restore <host> <ctid>} ctid=${2:?usage: pre-restore <host> <ctid>} protect=${3:-} paths path
   local -a written=()
+  local entry h c opt
+  set_encryption
+  for entry in "${GUESTS[@]}"; do
+    read -r h c opt <<<"$entry"
+    [ "$h" = "$host" ] && set_encryption "$opt"
+  done
+  if [ -n "$enc" ] && [ -z "$recipient" ]; then
+    echo "$host: FAILED (no age recipient)" >&2
+    return 1
+  fi
   paths=$(timeout "$GUEST_TIMEOUT" pct exec "$ctid" -- "$SNAPSHOT_CMD" pre-restore) || {
     echo "$host: FAILED (pre-restore snapshot in guest $ctid failed)" >&2
     return 1
@@ -149,7 +241,7 @@ cmd_pre_restore() {
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     pull_snapshot "$host" "$ctid" pre-restore "$path" keep_corrupt || { echo "$host: FAILED ($reason)" >&2; return 1; }
-    [ -n "$corrupt_kept" ] || written+=("${path##*/}")
+    [ -n "$corrupt_kept" ] || written+=("$(stored_name "${path##*/}")")
   done <<<"$paths"
   rotate "$BACKUP_ROOT/$host/pre-restore" "$KEEP_PRE_RESTORE" "$protect"
   [ "${#written[@]}" -eq 0 ] || printf '%s\n' "${written[@]}"
@@ -163,19 +255,19 @@ cmd_locate() {
     kinds=("${BASH_REMATCH[1]}")
     snap=${BASH_REMATCH[2]}
   fi
-  if [[ $snap == *.db && $snap != */* ]]; then
+  if [[ ( $snap == *.db || $snap == *.db.age ) && $snap != */* ]]; then
     for kind in "${kinds[@]}"; do
       f=$BACKUP_ROOT/$host/$kind/$snap
       if [ -f "$f" ]; then
         echo "$f"
-        cat "${f%.db}.meta" 2>/dev/null
+        cat "${f%.db*}.meta" 2>/dev/null
         return 0
       fi
     done
   fi
   echo "not found: $want" >&2
   for kind in daily pre-deploy pre-restore; do
-    for f in "$BACKUP_ROOT/$host/$kind"/*.db; do
+    for f in "$BACKUP_ROOT/$host/$kind"/*.db "$BACKUP_ROOT/$host/$kind"/*.db.age; do
       [ -e "$f" ] && echo "$kind/${f##*/}" >&2
     done
   done

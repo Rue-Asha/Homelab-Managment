@@ -1,5 +1,13 @@
 # SPDX-License-Identifier: MIT-0
 ---
+- name: Assert the proxy and fastcgi modes are not both enabled
+  ansible.builtin.assert:
+    that: not ((nginx_reverse_proxy_enabled | bool) and (nginx_fastcgi_enabled | bool))
+    fail_msg: >-
+      nginx_reverse_proxy_enabled and nginx_fastcgi_enabled are both true; the two modes are
+      exclusive on one host (each defines the $forwarded_proto map). Enable only one.
+    quiet: true
+
 - name: Deploy global nginx configuration
   ansible.builtin.template:
     src: nginx.conf.j2
@@ -24,6 +32,47 @@
     dest: "/etc/nginx/sites-enabled/{{ nginx_vhost_filename }}"
     state: link
   when: nginx_reverse_proxy_enabled | bool
+
+- name: Ensure htpasswd directory exists
+  ansible.builtin.file:
+    path: /etc/nginx/htpasswd
+    state: directory
+    owner: root
+    group: www-data
+    mode: "0750"
+  when: nginx_fastcgi_enabled | bool
+
+- name: Deploy htpasswd file for fastcgi sites with basic auth
+  ansible.builtin.copy:
+    dest: "/etc/nginx/htpasswd/{{ item['name'] }}"
+    content: >-
+      {{ item['basic_auth_user'] }}:{{ item['basic_auth_password'] | password_hash('sha512', (item['name'] ~ '-htpasswd') | hash('sha256') | truncate(16, true, '')) }}
+    owner: root
+    group: www-data
+    mode: "0640"
+  loop: "{{ nginx_fastcgi_sites }}"
+  loop_control:
+    label: "{{ item['name'] }}"
+  when:
+    - nginx_fastcgi_enabled | bool
+    - item['basic_auth_user'] is defined
+  no_log: true
+
+- name: Deploy fastcgi vhost
+  ansible.builtin.template:
+    src: fastcgi_sites.conf.j2
+    dest: "/etc/nginx/sites-available/{{ nginx_fastcgi_vhost_filename }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: nginx_fastcgi_enabled | bool
+
+- name: Enable fastcgi vhost
+  ansible.builtin.file:
+    src: "/etc/nginx/sites-available/{{ nginx_fastcgi_vhost_filename }}"
+    dest: "/etc/nginx/sites-enabled/{{ nginx_fastcgi_vhost_filename }}"
+    state: link
+  when: nginx_fastcgi_enabled | bool
 
 - name: Remove default site
   ansible.builtin.file:

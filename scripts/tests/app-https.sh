@@ -314,4 +314,133 @@ check "The allow list is the trusted-proxy list" t_list_is_acl
 check "An empty list allows only loopback" t_empty_list
 check "A host without the switch renders an open vhost" t_open_default
 
+# --- firefly01: fastcgi vhosts, two servers (:80 Firefly, :8081 importer) ---
+render_firefly() {
+  ansible localhost -i localhost, -c local -m ansible.builtin.template \
+    -e @ansible/roles/nginx/defaults/main.yml \
+    -e @ansible/roles/firefly_importer/defaults/main.yml \
+    -e @ansible/inventory/host_vars/firefly01/vars.yml \
+    -e "{\"ansible_facts\":{\"default_ipv4\":{\"address\":\"192.168.0.234\"}},\"vault_firefly_importer_basic_auth_password\":\"fixture\"}" \
+    -a "src=ansible/roles/nginx/templates/fastcgi_sites.conf.j2 dest=$dir/firefly-fastcgi.conf" >"$dir/render.firefly.log" 2>&1 \
+    || { cat "$dir/render.firefly.log"; return 1; }
+}
+
+cat >"$dir/servers.py" <<'PY'
+import re
+
+def servers(conf):
+    """{listen port: server block text}"""
+    parts = re.split(r"^server\s*\{", conf, flags=re.M)[1:]
+    out = {}
+    for p in parts:
+        out[int(re.search(r"^\s*listen\s+(\d+);", p, re.M).group(1))] = "server {" + p
+    return out
+PY
+
+t_firefly_lan() {
+  render_firefly || return 1
+  PYTHONPATH=$dir python3 - "$dir/firefly-fastcgi.conf" <<'PY'
+import re, sys
+from acl import allowed
+from servers import servers
+s = servers(open(sys.argv[1]).read())
+if sorted(s) != [80, 8081]:
+    sys.exit(f"servers on ports {sorted(s)}, expected [80, 8081]")
+for port, blk in s.items():
+    for peer in ("192.168.0.143", "192.168.0.50"):
+        if allowed(blk, peer):
+            sys.exit(f":{port}: {peer} is allowed")
+    for peer in ("192.168.0.230", "127.0.0.1", "::1"):
+        if not allowed(blk, peer):
+            sys.exit(f":{port}: {peer} is denied")
+    locs = re.findall(r"location\s+([^{]+?)\s*\{([^}]*)\}", blk)
+    if not any(n.strip() == "= /health" for n, _ in locs):
+        sys.exit(f":{port}: no /health location to check")
+    for name, body in locs:
+        if re.search(r"^\s*allow\b", body, re.M):
+            sys.exit(f":{port}: location {name} re-opens access with allow")
+PY
+}
+
+t_firefly_auth() {
+  PYTHONPATH=$dir python3 - "$dir/firefly-fastcgi.conf" <<'PY'
+import re, sys
+from acl import server_level
+from servers import servers
+s = servers(open(sys.argv[1]).read())
+imp, ff = s[8081], s[80]
+lvl = server_level(imp)
+if not any(l.startswith("auth_basic ") and not l.startswith("auth_basic off") for l in lvl):
+    sys.exit("importer: no auth_basic at server level")
+if not any(l.startswith("auth_basic_user_file ") for l in lvl):
+    sys.exit("importer: no auth_basic_user_file at server level")
+offs = re.findall(r"location\s+(\S+\s+)?(\S+)\s*\{[^}]*?auth_basic\s+off;", imp)
+if [o[1] for o in offs] != ["/health"]:
+    sys.exit(f"importer: auth_basic off in {offs}, expected only /health")
+if any(l.startswith("auth_basic_user_file") or (l.startswith("auth_basic ") and l != "auth_basic off;") for l in server_level(ff)):
+    sys.exit("firefly: auth_basic at server level")
+if "auth_basic_user_file" in ff:
+    sys.exit("firefly: auth_basic_user_file present")
+PY
+}
+
+t_firefly_names() {
+  PYTHONPATH=$dir python3 - "$dir/firefly-fastcgi.conf" <<'PY'
+import re, sys
+from servers import servers
+s = servers(open(sys.argv[1]).read())
+tn = "tailcfa074.ts.net"
+want = {80: ("firefly", "firefly-importer"), 8081: ("firefly-importer", "firefly")}
+for port, (own, other) in want.items():
+    names = re.search(r"^\s*server_name\s+(.+);", s[port], re.M).group(1).split()
+    if names[0] != "192.168.0.234":
+        sys.exit(f":{port}: IP is not the first server_name: {names}")
+    rx = [n for n in names if n.startswith("~")]
+    if len(rx) != 1 or len(names) != 2:
+        sys.exit(f":{port}: expected the IP and one regex, got {names}")
+    r = re.compile(rx[0][1:])
+    if not r.search(f"{own}.{tn}"):
+        sys.exit(f":{port}: {rx[0]} does not match {own}.{tn}")
+    if r.search(f"{other}.{tn}"):
+        sys.exit(f":{port}: {rx[0]} also matches {other}.{tn}")
+    if r.search(f"{own}.example.com"):
+        sys.exit(f":{port}: {rx[0]} matches a non-ts.net name")
+if re.search(r"default_server|server_name\s+_\s*;", open(sys.argv[1]).read()):
+    sys.exit("a default_server or server_name _ exists")
+PY
+}
+
+t_firefly_forwarded_proto() {
+  python3 - "$dir/firefly-fastcgi.conf" <<'PY'
+import re, sys
+c = open(sys.argv[1]).read()
+m = re.search(r"map\s+\$remote_addr\s+\$forwarded_proto\s*\{(.*?)\}", c, re.S)
+if not m or not re.search(r"^\s*192\.168\.0\.230\s+\$http_x_forwarded_proto;", m.group(1), re.M):
+    sys.exit("192.168.0.230 does not map to $http_x_forwarded_proto")
+if not re.search(r"fastcgi_param\s+HTTPS\s+\$fastcgi_https", c):
+    sys.exit("HTTPS is not passed to php-fpm")
+PY
+}
+
+t_firefly_timeout() {
+  render_firefly || return 1
+  PYTHONPATH=$dir python3 - "$dir/firefly-fastcgi.conf" <<'PY'
+import re, sys, yaml
+from servers import servers
+s = servers(open(sys.argv[1]).read())
+pool = yaml.safe_load(open("ansible/roles/firefly_importer/defaults/main.yml"))["firefly_importer_request_timeout"]
+got = {p: re.search(r"^\s*fastcgi_read_timeout\s+(\S+);", b, re.M).group(1) for p, b in s.items()}
+if got[8081] != pool:
+    sys.exit(f"importer vhost waits {got[8081]}, its pool allows {pool}")
+if got[80] != "60s":
+    sys.exit(f"firefly vhost waits {got[80]}, expected 60s")
+PY
+}
+
+check "A LAN client gets 403 on both ports" t_firefly_lan
+check "The importer without credentials gets 401" t_firefly_auth
+check "Each vhost answers to its own ts.net name only" t_firefly_names
+check "The importer's https callback scheme comes from the trusted proxy" t_firefly_forwarded_proto
+check "The importer vhost waits as long as its pool allows" t_firefly_timeout
+
 exit "$failed"

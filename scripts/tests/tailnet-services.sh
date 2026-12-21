@@ -45,6 +45,15 @@ new_case() {
   printf '{}\n' >"$FX/state.json"
   : >"$FX/rules"
   echo '{}' >"$FX/vars.json"
+  python3 - "$FX/loop_vars.json" "$port" <<'PY'
+import json, sys, yaml
+
+svcs = yaml.safe_load(open("ansible/inventory/host_vars/tailscale01/vars.yml"))["tailscale_services_services"]
+for s in svcs:
+    if "port" in s:
+        s["port"] = int(sys.argv[2])
+json.dump({"tailscale_services_services": svcs}, open(sys.argv[1], "w"))
+PY
 }
 
 # a <command...>   records a failed assertion without leaving the scenario
@@ -223,7 +232,7 @@ run_play() {
   PATH=$dir/bin:$PATH ansible-playbook -i "$dir/inv-loop" "$playbook" \
     -e ansible_connection=local -e ansible_become=false -e ansible_python_interpreter=auto_silent \
     -e "tailscale_services_target_port=$port" \
-    -e "@$FX/vars.json" >"$FX/play.out" 2>&1
+    -e "@$FX/loop_vars.json" -e "@$FX/vars.json" >"$FX/play.out" 2>&1
 }
 
 # run_play_real   the playbook against the real-address inventory with the role's
@@ -265,13 +274,15 @@ json.dump(s, open(p, "w"))
 PY
 }
 
-# seed_five   the five wanted services, correct and in HTTPS mode
-seed_five() {
+# seed_all   the seven wanted services, correct and in HTTPS mode
+seed_all() {
   seed life-manager https "$(target life-manager01)"
   seed arcade https "$(target rues-arcade01)"
   seed cooking-hub https "$(target rues-cooking-hub01)"
   seed creative-archive https "$(target creative-archive01)"
   seed notes-archive https "$(target notes-archive01)"
+  seed firefly https "$(target firefly01)"
+  seed firefly-importer https "$(target firefly01)"
 }
 
 # state_has <service> <mode> <target>   the stub's final state holds exactly that
@@ -287,21 +298,40 @@ five="life-manager=life-manager01 arcade=rues-arcade01 cooking-hub=rues-cooking-
 
 # --- rendering -------------------------------------------------------------------
 
-five_render() {
+seven_render() {
   new_case
   run_play_real
   a test $? -eq 0
-  a test "$(calls 'serve --service')" -eq 5
-  for pair in $five; do
+  a test "$(calls 'serve --service')" -eq 7
+  for pair in $five firefly=firefly01; do
     a has "$FX/calls.log" "serve --service=svc:${pair%%=*} --https=443 --bg $(real_target "${pair##*=}")"
   done
+  a has "$FX/calls.log" "serve --service=svc:firefly-importer --https=443 --bg http://192.168.0.234:8081"
   a has "$FX/calls.log" "serve --service=svc:arcade --https=443 --bg http://192.168.0.227:80"
   a test "$(calls 'serve clear')" -eq 0
   a test "$(grep -c ' http://192\.168\.0\.[0-9]*:80/healthz$' "$HEALTH_LOG")" -eq 5
   show
   return "$bad"
 }
-check "The five services render with their LAN targets" five_render
+check "The seven services render with their LAN targets" seven_render
+
+default_port() {
+  new_case
+  cat >"$FX/vars.json" <<'JSON'
+{"tailscale_services_target_port": 8123,
+ "tailscale_services_services": [
+   {"name": "arcade", "host": "rues-arcade01"},
+   {"name": "firefly-importer", "host": "firefly01", "port": 8081, "health_path": "/health"}]}
+JSON
+  run_play_real
+  a test $? -eq 0
+  a has "$FX/calls.log" "serve --service=svc:arcade --https=443 --bg http://192.168.0.227:8123"
+  a has "$FX/calls.log" "serve --service=svc:firefly-importer --https=443 --bg http://192.168.0.234:8081"
+  a has "$HEALTH_LOG" "http://192.168.0.227:8123/healthz"
+  show
+  return "$bad"
+}
+check "An entry without a port keeps the default target port" default_port
 
 pilot_override() {
   new_case
@@ -320,7 +350,7 @@ check "The pilot override applies only arcade" pilot_override
 pilot_leaves_others() {
   new_case
   echo '{"tailscale_services_only": ["arcade"]}' >"$FX/vars.json"
-  seed_five
+  seed_all
   seed arcade http "$(target rues-arcade01)"
   seed old-app https "http://127.0.0.99:$port"
   run_play
@@ -342,12 +372,12 @@ check "The pilot override leaves other declared services untouched" pilot_leaves
 pilot_unknown_name() {
   new_case
   echo '{"tailscale_services_only": ["arcde"]}' >"$FX/vars.json"
-  seed_five
+  seed_all
   run_play
   a test $? -ne 0
   a test "$(calls serve)" -eq 0
   a has "$FX/play.out" "arcde"
-  a test "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$FX/state.json")" -eq 5
+  a test "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$FX/state.json")" -eq 7
   show
   return "$bad"
 }
@@ -491,7 +521,7 @@ check "tailscaled down fails before any change" tailscaled_down
 
 converged() {
   new_case
-  seed_five
+  seed_all
   run_play
   a test $? -eq 0
   a test "$(calls 'serve --service')" -eq 0
@@ -508,8 +538,8 @@ differing() {
   new_case
   run_play
   a test $? -eq 0
-  a test "$(calls 'serve --service')" -eq 5
-  a test "$(calls 'serve advertise')" -eq 5
+  a test "$(calls 'serve --service')" -eq 7
+  a test "$(calls 'serve advertise')" -eq 7
   a test "$(calls 'serve clear')" -eq 0
   a grep -qE 'changed: \[tailscale01\]' "$FX/play.out"
   a task_has 5 'Apply the services' 'changed:'
@@ -522,7 +552,7 @@ check "A differing live config is replaced" differing
 
 http_switched() {
   new_case
-  seed_five
+  seed_all
   seed arcade http "$(target rues-arcade01)"
   run_play
   a test $? -eq 0
@@ -541,7 +571,7 @@ check "A service in HTTP mode is switched to HTTPS" http_switched
 
 wrong_target() {
   new_case
-  seed_five
+  seed_all
   seed arcade https "http://127.0.0.99:$port"
   run_play
   a test $? -eq 0
@@ -614,7 +644,7 @@ check "All configured services present passes the check" all_present
 
 missing_after_apply() {
   new_case
-  seed_five
+  seed_all
   python3 - "$FX/state.json" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
@@ -633,7 +663,7 @@ check "A service missing after apply fails the play" missing_after_apply
 
 not_https_after_apply() {
   new_case
-  seed_five
+  seed_all
   python3 - "$FX/state.json" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
@@ -664,13 +694,26 @@ healthz_passes() {
 }
 check "Every service's backend answers its health check" healthz_passes
 
+own_health_path() {
+  new_case
+  run_play_real
+  a test $? -eq 0
+  a has "$HEALTH_LOG" " http://192.168.0.234:8081/health"
+  a not_has "$HEALTH_LOG" ":8081/healthz"
+  a has "$HEALTH_LOG" " http://192.168.0.234:80/health"
+  a test "$(grep -c '/healthz$' "$HEALTH_LOG")" -eq 5
+  show
+  return "$bad"
+}
+check "A service with its own health path is probed there" own_health_path
+
 healthz_fails() {
   local all=0
   new_case
   echo "500 127.0.0.228" >"$FX/rules"
   run_play
   a test $? -ne 0
-  a test "$(calls 'serve --service')" -eq 5
+  a test "$(calls 'serve --service')" -eq 7
   a grep -qE 'cooking-hub.*http://127\.0\.0\.228:'"$port" "$FX/play.out"
   show
   all=$((all | bad))

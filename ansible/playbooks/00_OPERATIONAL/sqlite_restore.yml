@@ -7,6 +7,13 @@
 #
 # <name>.db may also be written <kind>/<name>.db, as the not-found listing prints it.
 #
+# Encrypted hosts (sqlite_backups.encrypt) keep <name>.db.age on the node. Give
+# that name; the play fetches the ciphertext, decrypts it on the workstation
+# with sqlite_restore_age_identity (host_vars/<host>/vault.yml, needs `age` on
+# the workstation) and copies the plaintext straight to the guest. It decrypts
+# before the pre-restore snapshot, so a wrong or missing key stops the run
+# before the service does.
+#
 # Snapshots live under /var/backups/homelab/<host>/{daily,pre-deploy,pre-restore}/.
 # See docs/backups.md.
 - name: Restore a SQLite database from a snapshot
@@ -17,7 +24,8 @@
     sqlite_restore_node_cmd: /usr/local/sbin/homelab-sqlite-backup
     sqlite_restore_parts: "{{ (sqlite_restore_snapshot | default('')).split('/') }}"
     sqlite_restore_name: "{{ sqlite_restore_parts | last }}"
-    sqlite_restore_stem: "{{ sqlite_restore_name | regex_replace('-[0-9]{8}T[0-9]{6}Z\\.db$', '') }}"
+    sqlite_restore_stem: "{{ sqlite_restore_name | regex_replace('-[0-9]{8}T[0-9]{6}Z\\.db(\\.age)?$', '') }}"
+    sqlite_restore_encrypted: "{{ sqlite_restore_name is match('^.*\\.db\\.age$') }}"
     sqlite_restore_db: >-
       {{ sqlite_backups.databases
          | select('match', '^.*/' ~ (sqlite_restore_stem | regex_escape) ~ '\.db$')
@@ -41,7 +49,7 @@
           - lxc_ctid is defined
         fail_msg: >-
           Run with exactly one host (-l <host>) that has sqlite_backups and
-          lxc_ctid, and -e sqlite_restore_snapshot=<stem>-<UTC stamp>.db.
+          lxc_ctid, and -e sqlite_restore_snapshot=<stem>-<UTC stamp>.db (.db.age for an encrypted host).
       tags: always
 
     - name: Check the snapshot name has no unknown prefix
@@ -52,7 +60,7 @@
         fail_msg: >-
           {{ sqlite_restore_snapshot }}: a prefix must be exactly one of
           daily, pre-deploy or pre-restore, as <kind>/<name>.db; otherwise give
-          just <name>.db.
+          just <name>.db (<name>.db.age for an encrypted host).
       tags: always
 
     - name: Look up the snapshot on the node
@@ -67,11 +75,11 @@
     - name: Check the snapshot belongs to a registered database
       ansible.builtin.assert:
         that:
-          - sqlite_restore_name is match('^.+-[0-9]{8}T[0-9]{6}Z\.db$')
+          - sqlite_restore_name is match('^.+-[0-9]{8}T[0-9]{6}Z\.db(\.age)?$')
           - sqlite_restore_db | length > 0
         quiet: true
         fail_msg: >-
-          {{ sqlite_restore_name }} must be <stem>-<UTC stamp>.db whose
+          {{ sqlite_restore_name }} must be <stem>-<UTC stamp>.db (or .db.age) whose
           stem is one of the registered databases
           ({{ sqlite_backups.databases | join(', ') }}).
 
@@ -79,83 +87,170 @@
       ansible.builtin.debug:
         msg: "{{ sqlite_restore_located.stdout_lines }}"
 
-    - name: Save the current database as a pre-restore snapshot
-      ansible.builtin.command:
-        argv: ["{{ sqlite_restore_node_cmd }}", pre-restore, "{{ inventory_hostname }}", "{{ lxc_ctid }}", "{{ sqlite_restore_name }}"]
-      delegate_to: "{{ proxmox_node_ip }}"
-      become: false
-      register: sqlite_restore_pre
-      changed_when: true
-
-    - name: Show the pre-restore warnings
-      ansible.builtin.debug:
-        msg: "{{ sqlite_restore_pre.stderr_lines }}"
-      when: sqlite_restore_pre.stderr_lines | length > 0
-
-    - name: Record the pre-restore snapshot name
-      ansible.builtin.set_fact:
-        sqlite_restore_pre_name: "{{ sqlite_restore_pre.stdout_lines | select('match', '^' ~ (sqlite_restore_stem | regex_escape) ~ '-[0-9]{8}T') | first | default('') }}"
-
-    - name: Restore and restart
+    - name: Restore from a snapshot
       block:
-        - name: Stop the service
-          ansible.builtin.systemd:
-            name: "{{ sqlite_backups.unit }}"
-            state: stopped
+        - name: Check the age private key is available
+          ansible.builtin.assert:
+            that: sqlite_restore_age_identity is defined
+            quiet: true
+            fail_msg: >-
+              {{ sqlite_restore_name }} is encrypted, but sqlite_restore_age_identity
+              is not defined. Add the age private key to host_vars/{{ inventory_hostname }}/vault.yml
+              (see docs/backups.md).
+          when: sqlite_restore_encrypted | bool
 
-        - name: Push the snapshot into the guest
+        - name: Check age is installed on the workstation
           ansible.builtin.command:
-            argv: [pct, push, "{{ lxc_ctid }}", "{{ sqlite_restore_located.stdout_lines | first }}", "{{ sqlite_restore_db }}"]
+            argv: [age, --version]
+          delegate_to: localhost
+          become: false
+          register: sqlite_restore_age_check
+          changed_when: false
+          failed_when: false
+          check_mode: false
+          when: sqlite_restore_encrypted | bool
+
+        - name: Assert age is available on the workstation
+          ansible.builtin.assert:
+            that: sqlite_restore_age_check.rc | default(1) == 0
+            quiet: true
+            fail_msg: >-
+              {{ sqlite_restore_name }} is encrypted and is decrypted on the
+              workstation, but `age` is not installed there.
+          when: sqlite_restore_encrypted | bool
+
+        - name: Create a private temp dir on the workstation
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: sqlite-restore.
+            path: "{{ sqlite_restore_local_tmp | default(omit) }}"
+          delegate_to: localhost
+          become: false
+          register: sqlite_restore_tmp
+          when: sqlite_restore_encrypted | bool
+
+        - name: Write the age identity to a 0600 file
+          ansible.builtin.copy:
+            content: "{{ sqlite_restore_age_identity }}\n"
+            dest: "{{ sqlite_restore_tmp.path }}/identity"
+            mode: "0600"
+          delegate_to: localhost
+          become: false
+          no_log: true
+          when: sqlite_restore_encrypted | bool
+
+        - name: Fetch the ciphertext from the node
+          ansible.builtin.fetch:
+            src: "{{ sqlite_restore_located.stdout_lines | first }}"
+            dest: "{{ sqlite_restore_tmp.path }}/snapshot.age"
+            flat: true
           delegate_to: "{{ proxmox_node_ip }}"
           become: false
+          when: sqlite_restore_encrypted | bool
+
+        - name: Decrypt the snapshot on the workstation
+          ansible.builtin.command:
+            argv: [age, -d, -i, "{{ sqlite_restore_tmp.path }}/identity", -o, "{{ sqlite_restore_tmp.path }}/snapshot.db", "{{ sqlite_restore_tmp.path }}/snapshot.age"]
+          delegate_to: localhost
+          become: false
+          changed_when: true
+          when: sqlite_restore_encrypted | bool
+
+        - name: Save the current database as a pre-restore snapshot
+          ansible.builtin.command:
+            argv: ["{{ sqlite_restore_node_cmd }}", pre-restore, "{{ inventory_hostname }}", "{{ lxc_ctid }}", "{{ sqlite_restore_name }}"]
+          delegate_to: "{{ proxmox_node_ip }}"
+          become: false
+          register: sqlite_restore_pre
           changed_when: true
 
-        - name: Remove stale WAL and shared-memory files
+        - name: Show the pre-restore warnings
+          ansible.builtin.debug:
+            msg: "{{ sqlite_restore_pre.stderr_lines }}"
+          when: sqlite_restore_pre.stderr_lines | length > 0
+
+        - name: Record the pre-restore snapshot name
+          ansible.builtin.set_fact:
+            sqlite_restore_pre_name: "{{ sqlite_restore_pre.stdout_lines | select('match', '^' ~ (sqlite_restore_stem | regex_escape) ~ '-[0-9]{8}T') | first | default('') }}"
+
+        - name: Restore and restart
+          block:
+            - name: Stop the service
+              ansible.builtin.systemd:
+                name: "{{ sqlite_backups.unit }}"
+                state: stopped
+
+            - name: Push the snapshot into the guest
+              ansible.builtin.command:
+                argv: [pct, push, "{{ lxc_ctid }}", "{{ sqlite_restore_located.stdout_lines | first }}", "{{ sqlite_restore_db }}"]
+              delegate_to: "{{ proxmox_node_ip }}"
+              become: false
+              changed_when: true
+              when: not (sqlite_restore_encrypted | bool)
+
+            - name: Copy the decrypted snapshot to the guest
+              ansible.builtin.copy:
+                src: "{{ sqlite_restore_tmp.path }}/snapshot.db"
+                dest: "{{ sqlite_restore_db }}"
+                owner: "{{ sqlite_backups.owner }}"
+                group: "{{ sqlite_backups.group }}"
+                mode: "{{ sqlite_backups.mode | default('0640') }}"
+              when: sqlite_restore_encrypted | bool
+
+            - name: Remove stale WAL and shared-memory files
+              ansible.builtin.file:
+                path: "{{ sqlite_restore_db }}{{ item }}"
+                state: absent
+              loop: [-wal, -shm]
+
+            - name: Set owner and mode on the restored database
+              ansible.builtin.file:
+                path: "{{ sqlite_restore_db }}"
+                owner: "{{ sqlite_backups.owner }}"
+                group: "{{ sqlite_backups.group }}"
+                mode: "{{ sqlite_backups.mode | default('0640') }}"
+
+            - name: Start the service
+              ansible.builtin.systemd:
+                name: "{{ sqlite_backups.unit }}"
+                state: started
+
+            - name: Wait for /healthz through nginx
+              ansible.builtin.uri:
+                url: "{{ sqlite_backups.healthz_url | default('http://127.0.0.1/healthz') }}"
+                headers:
+                  Host: "{{ nginx_server_name | default(ansible_default_ipv4.address) }}"
+                status_code: 200
+              register: sqlite_restore_health
+              retries: 10
+              delay: 3
+              until: sqlite_restore_health.status == 200
+          rescue:
+            - name: Start the service again
+              ansible.builtin.systemd:
+                name: "{{ sqlite_backups.unit }}"
+                state: started
+              failed_when: false
+
+            - name: Fail naming the way back
+              ansible.builtin.fail:
+                msg: >-
+                  Restore of {{ sqlite_restore_name }} on {{ inventory_hostname }}
+                  did not end healthy.
+                  {% if sqlite_restore_pre_name | length > 0 -%}
+                  The database as it was before is saved as
+                  {{ sqlite_restore_pre_name }}. Roll back with:
+                  ansible-playbook ansible/playbooks/00_OPERATIONAL/sqlite_restore.yml
+                  -l {{ inventory_hostname }} -e sqlite_restore_snapshot={{ sqlite_restore_pre_name }}
+                  {%- else -%}
+                  There is no pre-restore snapshot to roll back to: the live database did not
+                  exist, or it was corrupt and was kept as a -corrupt file on the node.
+                  {%- endif %}
+      always:
+        - name: Remove the identity and the plaintext from the workstation
           ansible.builtin.file:
-            path: "{{ sqlite_restore_db }}{{ item }}"
+            path: "{{ sqlite_restore_tmp.path }}"
             state: absent
-          loop: [-wal, -shm]
-
-        - name: Set owner and mode on the restored database
-          ansible.builtin.file:
-            path: "{{ sqlite_restore_db }}"
-            owner: "{{ sqlite_backups.owner }}"
-            group: "{{ sqlite_backups.group }}"
-            mode: "{{ sqlite_backups.mode | default('0640') }}"
-
-        - name: Start the service
-          ansible.builtin.systemd:
-            name: "{{ sqlite_backups.unit }}"
-            state: started
-
-        - name: Wait for /healthz through nginx
-          ansible.builtin.uri:
-            url: "{{ sqlite_backups.healthz_url | default('http://127.0.0.1/healthz') }}"
-            headers:
-              Host: "{{ nginx_server_name | default(ansible_default_ipv4.address) }}"
-            status_code: 200
-          register: sqlite_restore_health
-          retries: 10
-          delay: 3
-          until: sqlite_restore_health.status == 200
-      rescue:
-        - name: Start the service again
-          ansible.builtin.systemd:
-            name: "{{ sqlite_backups.unit }}"
-            state: started
-          failed_when: false
-
-        - name: Fail naming the way back
-          ansible.builtin.fail:
-            msg: >-
-              Restore of {{ sqlite_restore_name }} on {{ inventory_hostname }}
-              did not end healthy.
-              {% if sqlite_restore_pre_name | length > 0 -%}
-              The database as it was before is saved as
-              {{ sqlite_restore_pre_name }}. Roll back with:
-              ansible-playbook ansible/playbooks/00_OPERATIONAL/sqlite_restore.yml
-              -l {{ inventory_hostname }} -e sqlite_restore_snapshot={{ sqlite_restore_pre_name }}
-              {%- else -%}
-              There is no pre-restore snapshot to roll back to: the live database did not
-              exist, or it was corrupt and was kept as a -corrupt file on the node.
-              {%- endif %}
+          delegate_to: localhost
+          become: false
+          when: sqlite_restore_tmp.path is defined

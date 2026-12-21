@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Install the volume script on the node
+  ansible.builtin.copy:
+    src: homelab-luks-volume
+    dest: "{{ proxmox_luks_volume_script }}"
+    owner: root
+    group: root
+    mode: "0755"
+  delegate_to: "{{ proxmox_node_ip }}"
+  become: true

@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT-0
+---
+# No no_log here: the message names the variable and where to set it.
+- name: Assert the vaulted Firefly variables are set
+  ansible.builtin.assert:
+    that:
+      - firefly_app_key | default('') | length > 0
+      - firefly_tailnet_domain | length > 0
+    fail_msg: >-
+      firefly_app_key and vault_firefly_tailnet_domain must be set in
+      ansible/inventory/host_vars/firefly01/vault.yml before the firefly role runs.
+
+- name: Render the Firefly environment file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ firefly_env_file }}"
+    owner: root
+    group: "{{ firefly_group }}"
+    mode: "0640"
+  no_log: true
+  notify: Restart php-fpm for firefly
+
+- name: Install the php-fpm pool for Firefly
+  ansible.builtin.template:
+    src: pool.conf.j2
+    dest: "{{ php_fpm_pool_dir }}/firefly.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart php-fpm for firefly
