@@ -54,8 +54,8 @@ others_start_on_boot() {
 firefly_unique() {
   local tfvars=terraform/environments/homelab/hosts.auto.tfvars
   python3 scripts/checks/unique-hosts.py "$tfvars" || return 1
-  [ "$(rg -c "ipv4\s*=\s*\"$firefly_ip/" "$tfvars")" = 1 ] || { echo "$firefly_ip is not declared exactly once"; return 1; }
-  [ "$(rg -c '^\s*"firefly01"\s*=\s*\{' "$tfvars")" = 1 ] || { echo "firefly01 is not declared exactly once"; return 1; }
+  [ "$(grep -cE "ipv4\s*=\s*\"$firefly_ip/" "$tfvars")" = 1 ] || { echo "$firefly_ip is not declared exactly once"; return 1; }
+  [ "$(grep -cE '^\s*"firefly01"\s*=\s*\{' "$tfvars")" = 1 ] || { echo "firefly01 is not declared exactly once"; return 1; }
 }
 
 terraform -chdir="$tf_dir" init -backend=false -input=false >"$dir/init" 2>&1 || {

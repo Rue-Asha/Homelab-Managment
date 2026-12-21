@@ -62,10 +62,10 @@ all_mounts='["/var/lib/firefly","/var/lib/firefly-importer","/var/backups/sqlite
 t_no_volume() {
   [ -f "$playbook" ] || { echo "missing $playbook"; return 1; }
   run_play '["/","/boot"]' && { echo "the play passed without the volume"; return 1; }
-  rg -q 'firefly_unlock\.yml' "$dir/play.out" || { echo "message does not name firefly_unlock.yml"; cat "$dir/play.out"; return 1; }
-  rg -q 'firefly_volume\.yml' "$dir/play.out" || { echo "message does not name firefly_volume.yml"; return 1; }
-  rg -qF '/var/lib/firefly' "$dir/play.out" || { echo "message does not name /var/lib/firefly"; return 1; }
-  if rg -q 'STUB-RAN' "$dir/play.out"; then
+  grep -qE 'firefly_unlock\.yml' "$dir/play.out" || { echo "message does not name firefly_unlock.yml"; cat "$dir/play.out"; return 1; }
+  grep -qE 'firefly_volume\.yml' "$dir/play.out" || { echo "message does not name firefly_volume.yml"; return 1; }
+  grep -qF '/var/lib/firefly' "$dir/play.out" || { echo "message does not name /var/lib/firefly"; return 1; }
+  if grep -qE 'STUB-RAN' "$dir/play.out"; then
     echo "a role ran before the mount assert"
     return 1
   fi
@@ -73,8 +73,8 @@ t_no_volume() {
 
 t_one_mount_missing() {
   run_play '["/var/lib/firefly","/var/lib/firefly-importer"]' && { echo "the play passed with a mount missing"; return 1; }
-  rg -q '/var/backups/sqlite-snapshot' "$dir/play.out" || { echo "message does not name the missing mount"; return 1; }
-  if rg -q 'STUB-RAN' "$dir/play.out"; then
+  grep -qE '/var/backups/sqlite-snapshot' "$dir/play.out" || { echo "message does not name the missing mount"; return 1; }
+  if grep -qE 'STUB-RAN' "$dir/play.out"; then
     echo "a role ran"
     return 1
   fi
@@ -115,10 +115,10 @@ PY
 
 t_token_missing() {
   run_play "$all_mounts" || { cat "$dir/play.out"; return 1; }
-  rg -q 'firefly_importer_access_token' "$dir/play.out" || { echo "no notice naming the variable"; return 1; }
-  rg -q 'host_vars/firefly01/vault\.yml' "$dir/play.out" || { echo "no notice naming the vault file"; return 1; }
-  rg -q 'STUB-RAN firefly"' "$dir/play.out" || { echo "firefly role did not run"; return 1; }
-  if rg -q 'STUB-RAN firefly_importer' "$dir/play.out"; then
+  grep -qE 'firefly_importer_access_token' "$dir/play.out" || { echo "no notice naming the variable"; return 1; }
+  grep -qE 'host_vars/firefly01/vault\.yml' "$dir/play.out" || { echo "no notice naming the vault file"; return 1; }
+  grep -qE 'STUB-RAN firefly"' "$dir/play.out" || { echo "firefly role did not run"; return 1; }
+  if grep -qE 'STUB-RAN firefly_importer' "$dir/play.out"; then
     echo "the importer ran without a token"
     return 1
   fi
@@ -126,8 +126,8 @@ t_token_missing() {
 
 t_token_empty() {
   run_play "$all_mounts" '{"firefly_importer_access_token":""}' || { cat "$dir/play.out"; return 1; }
-  rg -q 'firefly_importer_access_token' "$dir/play.out" || return 1
-  if rg -q 'STUB-RAN firefly_importer' "$dir/play.out"; then
+  grep -qE 'firefly_importer_access_token' "$dir/play.out" || return 1
+  if grep -qE 'STUB-RAN firefly_importer' "$dir/play.out"; then
     echo "the importer ran with an empty token"
     return 1
   fi
@@ -135,9 +135,9 @@ t_token_empty() {
 
 t_token_present() {
   run_play "$all_mounts" '{"firefly_importer_access_token":"fixture-token"}' || { cat "$dir/play.out"; return 1; }
-  rg -q 'STUB-RAN firefly_importer' "$dir/play.out" || { echo "the importer did not run"; return 1; }
-  rg -q 'STUB-RAN firefly"' "$dir/play.out" || { echo "firefly role did not run"; return 1; }
-  if rg -q 'host_vars/firefly01/vault\.yml' "$dir/play.out"; then
+  grep -qE 'STUB-RAN firefly_importer' "$dir/play.out" || { echo "the importer did not run"; return 1; }
+  grep -qE 'STUB-RAN firefly"' "$dir/play.out" || { echo "firefly role did not run"; return 1; }
+  if grep -qE 'host_vars/firefly01/vault\.yml' "$dir/play.out"; then
     echo "the skip notice printed with a token"
     return 1
   fi
@@ -145,13 +145,13 @@ t_token_present() {
 
 t_no_importer_password() {
   no_pw=1 run_play "$all_mounts" && { echo "the play passed without the importer password"; return 1; }
-  rg -q 'vault_firefly_importer_basic_auth_password' "$dir/play.out" || { echo "message does not name the variable"; cat "$dir/play.out"; return 1; }
-  rg -q 'host_vars/firefly01/vault\.yml' "$dir/play.out" || { echo "message does not name the vault file"; return 1; }
-  if rg -qi 'censored' "$dir/play.out"; then
+  grep -qE 'vault_firefly_importer_basic_auth_password' "$dir/play.out" || { echo "message does not name the variable"; cat "$dir/play.out"; return 1; }
+  grep -qE 'host_vars/firefly01/vault\.yml' "$dir/play.out" || { echo "message does not name the vault file"; return 1; }
+  if grep -qiE 'censored' "$dir/play.out"; then
     echo "the message is censored"
     return 1
   fi
-  if rg -q 'STUB-RAN' "$dir/play.out"; then
+  if grep -qE 'STUB-RAN' "$dir/play.out"; then
     echo "a role ran"
     return 1
   fi

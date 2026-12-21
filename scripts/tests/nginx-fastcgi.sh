@@ -77,7 +77,7 @@ t_golden() {
     render nginx.conf.j2 "$dir/$h.nginx.conf" "$h" "$role" || return 1
     cmp "$golden/$h.reverse_proxy.conf" "$dir/$h.reverse_proxy.conf" || { echo "$h: vhost differs"; return 1; }
     cmp "$golden/$h.nginx.conf" "$dir/$h.nginx.conf" || { echo "$h: nginx.conf differs"; return 1; }
-    rg -q 'fastcgi' "$dir/$h.reverse_proxy.conf" "$dir/$h.nginx.conf" && { echo "$h: fastcgi in a proxy render"; return 1; }
+    grep -qE 'fastcgi' "$dir/$h.reverse_proxy.conf" "$dir/$h.nginx.conf" && { echo "$h: fastcgi in a proxy render"; return 1; }
   done
   return 0
 }
@@ -275,7 +275,7 @@ PY
     ansible-playbook -i localhost, -c local "$dir/stable.yml" >"$dir/stable.$i" 2>&1 || { cat "$dir/stable.$i"; return 1; }
   done
   cmp "$dir/stable.1" "$dir/stable.2" || { echo "the htpasswd hash changes between runs"; return 1; }
-  rg -q 'rue:\$6\$' "$dir/stable.1" || { cat "$dir/stable.1"; return 1; }
+  grep -qE 'rue:\$6\$' "$dir/stable.1" || { cat "$dir/stable.1"; return 1; }
 }
 
 t_both() {
@@ -284,9 +284,9 @@ t_both() {
     -e '{"nginx_reverse_proxy_enabled":true,"nginx_fastcgi_enabled":true}' >"$dir/both.log" 2>&1
   local rc=$?
   [ "$rc" -ne 0 ] || { echo "the role did not fail"; return 1; }
-  rg -q 'nginx_reverse_proxy_enabled' "$dir/both.log" && rg -q 'nginx_fastcgi_enabled' "$dir/both.log" \
+  grep -qE 'nginx_reverse_proxy_enabled' "$dir/both.log" && grep -qE 'nginx_fastcgi_enabled' "$dir/both.log" \
     || { echo "message does not name both variables"; cat "$dir/both.log"; return 1; }
-  rg -q 'Deploy global nginx configuration|permission denied|/etc/nginx' "$dir/both.log" \
+  grep -qE 'Deploy global nginx configuration|permission denied|/etc/nginx' "$dir/both.log" \
     && { echo "the role wrote before it failed"; cat "$dir/both.log"; return 1; }
   return 0
 }
@@ -312,7 +312,7 @@ PY
         -e @ansible/roles/nginx/defaults/main.yml \
         -e @"ansible/roles/$role/defaults/main.yml" \
         -e @"ansible/inventory/host_vars/$h/vars.yml" 2>&1) || { echo "$out"; return 1; }
-      rg -q '"msg": false' <<<"$out" || { echo "$h: a fastcgi vhost task would run: $c"; return 1; }
+      grep -qE '"msg": false' <<<"$out" || { echo "$h: a fastcgi vhost task would run: $c"; return 1; }
     done <<<"$cond"
   done
 }

@@ -199,7 +199,7 @@ PY
 t_plain() {
   local f
   for f in "$dir"/*01.conf; do
-    if rg -n -i 'strict-transport|return\s+30[0-9]|rewrite\s|ssl|listen\s+.*443' "$f"; then
+    if grep -nEi 'strict-transport|return\s+30[0-9]|rewrite\s|ssl|listen\s+.*443' "$f"; then
       echo "$f"
       return 1
     fi
@@ -296,7 +296,7 @@ PY
 
 t_open_default() {
   local out
-  out=$(rg -n '^\s*(allow|deny)\b' "$dir/defaults.conf")
+  out=$(grep -nE '^\s*(allow|deny)\b' "$dir/defaults.conf")
   if [ -n "$out" ]; then
     echo "$out"
     return 1
