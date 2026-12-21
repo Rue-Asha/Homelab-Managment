@@ -6,6 +6,14 @@ nginx_service_name: nginx
 
 nginx_reverse_proxy_enabled: false
 
+# fastcgi (php-fpm) mode, exclusive with the reverse-proxy mode. Items:
+# {name, listen_port, root, socket, server_aliases: [], basic_auth_user?, basic_auth_password?,
+#  auth_exempt_paths: ['/health'], client_max_body_size?, read_timeout?}
+nginx_fastcgi_enabled: false
+nginx_fastcgi_vhost_filename: fastcgi_sites.conf
+nginx_fastcgi_sites: []
+nginx_fastcgi_read_timeout: 60s
+
 nginx_server_name: "{{ ansible_facts['default_ipv4']['address'] }}"
 nginx_server_aliases: []
 nginx_listen_port: 80

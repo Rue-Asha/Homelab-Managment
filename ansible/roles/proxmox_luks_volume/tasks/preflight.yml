@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Also imported by 00_OPERATIONAL/firefly_unlock.yml before it opens or closes
+# the volume.
+- name: Assert the guest has a container ID
+  ansible.builtin.assert:
+    that: lxc_ctid is defined
+    quiet: true
+    fail_msg: >-
+      {{ inventory_hostname }} has no lxc_ctid; run scripts/fetch-inventory.sh
+      after terraform apply so the generated inventory carries it.
+
+- name: Assert the volume passphrase is set
+  ansible.builtin.assert:
+    that: proxmox_luks_volume_passphrase | default('') | length > 0
+    quiet: true
+    fail_msg: >-
+      proxmox_luks_volume_passphrase is not set for {{ inventory_hostname }};
+      add it to host_vars/{{ inventory_hostname }}/vault.yml (inline-vaulted,
+      appended last).
+
+- name: Assert every bind has a subdir and an absolute guest path
+  ansible.builtin.assert:
+    that:
+      - proxmox_luks_volume_binds | length > 0
+      - proxmox_luks_volume_binds | selectattr('src', 'defined') | selectattr('dest', 'defined') | list | length == proxmox_luks_volume_binds | length
+      - proxmox_luks_volume_binds | map(attribute='src') | select('match', '^[A-Za-z0-9._-]+$') | list | length == proxmox_luks_volume_binds | length
+      - proxmox_luks_volume_binds | map(attribute='dest') | select('match', '^/.') | list | length == proxmox_luks_volume_binds | length
+    quiet: true
+    fail_msg: >-
+      proxmox_luks_volume_binds for {{ inventory_hostname }} must list
+      {src: <subdir name>, dest: <absolute guest path>} entries; set it in
+      host_vars/{{ inventory_hostname }}/vars.yml.

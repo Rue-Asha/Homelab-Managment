@@ -1,0 +1,137 @@
+---
+# Unlock or lock firefly01's encrypted data volume. Run by hand from the
+# workstation after every node reboot (firefly01 does not start on boot):
+#
+#   ansible-playbook ansible/playbooks/00_OPERATIONAL/firefly_unlock.yml
+#   ansible-playbook ansible/playbooks/00_OPERATIONAL/firefly_unlock.yml -e firefly_unlock_action=lock
+#
+# unlock: open and mount the volume with proxmox_luks_volume_passphrase from the
+# vault, start firefly01 if it is stopped, wait for Firefly's /health on the
+# guest. A wrong passphrase fails before the container is started.
+# lock: shut firefly01 down gracefully (no force), then unmount and close.
+# The volume itself is created by firefly_volume.yml. See docs/firefly.md.
+- name: Unlock or lock firefly01's encrypted data volume
+  hosts: firefly01
+  gather_facts: false
+  vars:
+    firefly_unlock_action: unlock
+    firefly_unlock_shutdown_timeout: 180
+    firefly_unlock_health_url: http://127.0.0.1/health
+    firefly_unlock_health_retries: 30
+    firefly_unlock_health_delay: 5
+    firefly_unlock_release_link: /opt/firefly/current
+  tasks:
+    - name: Assert the action is unlock or lock
+      ansible.builtin.assert:
+        that: firefly_unlock_action is match('^(unlock|lock)$')
+        quiet: true
+        fail_msg: >-
+          firefly_unlock_action is '{{ firefly_unlock_action }}'; pass
+          -e firefly_unlock_action=lock to lock, or leave it unset to unlock.
+
+    - name: Check the volume inputs
+      ansible.builtin.import_role:
+        name: proxmox_luks_volume
+        tasks_from: preflight.yml
+
+    - name: Unlock the volume and start the container
+      when: firefly_unlock_action is match('^unlock$')
+      block:
+        # no_log hides the passphrase and the script's error line; the assert
+        # below shows the error line.
+        - name: Open and mount the data volume
+          ansible.builtin.command:
+            argv:
+              - "{{ proxmox_luks_volume_script }}"
+              - open
+              - "{{ proxmox_luks_volume_name }}"
+              - "{{ proxmox_luks_volume_vg }}"
+              - "{{ proxmox_luks_volume_mountpoint }}"
+            stdin: "{{ proxmox_luks_volume_passphrase }}"
+          register: firefly_unlock_open
+          changed_when: firefly_unlock_open.stdout is search('^changed:', multiline=True)
+          failed_when: false
+          no_log: true
+          delegate_to: "{{ proxmox_node_ip }}"
+          become: true
+
+        - name: Assert the data volume is open and mounted
+          ansible.builtin.assert:
+            that: firefly_unlock_open.rc in [0]
+            quiet: true
+            fail_msg: >-
+              {{ firefly_unlock_open.stderr | default('') }}
+              (homelab-luks-volume open on {{ proxmox_node_ip }}; firefly01 stays stopped)
+          when: firefly_unlock_open is not skipped
+
+        - name: Read the container status
+          ansible.builtin.command: "pct status {{ lxc_ctid }}"
+          register: firefly_unlock_status
+          changed_when: false
+          delegate_to: "{{ proxmox_node_ip }}"
+          become: true
+
+        - name: Start the container
+          ansible.builtin.command: "pct start {{ lxc_ctid }}"
+          changed_when: true
+          when: firefly_unlock_status.stdout is search('stopped')
+          delegate_to: "{{ proxmox_node_ip }}"
+          become: true
+
+        - name: Wait for the container to accept connections
+          ansible.builtin.wait_for_connection:
+            timeout: 300
+
+        - name: Check whether Firefly is deployed
+          ansible.builtin.stat:
+            path: "{{ firefly_unlock_release_link }}"
+          register: firefly_unlock_release
+
+        # First rollout: the volume is unlocked before the first deploy.
+        - name: Report that the health wait is skipped
+          ansible.builtin.debug:
+            msg: >-
+              Firefly is not deployed yet ({{ firefly_unlock_release_link }} is
+              missing), so there is no /health to wait for; re-dispatch the
+              deploy for firefly next.
+          when: not firefly_unlock_release.stat.exists
+
+        - name: Wait for Firefly's /health on firefly01
+          ansible.builtin.uri:
+            url: "{{ firefly_unlock_health_url }}"
+            status_code: 200
+          register: firefly_unlock_health
+          until: firefly_unlock_health is succeeded
+          retries: "{{ firefly_unlock_health_retries }}"
+          delay: "{{ firefly_unlock_health_delay }}"
+          when: firefly_unlock_release.stat.exists
+
+    - name: Stop the container and lock the volume
+      when: firefly_unlock_action is match('^lock$')
+      block:
+        - name: Read the container status
+          ansible.builtin.command: "pct status {{ lxc_ctid }}"
+          register: firefly_lock_status
+          changed_when: false
+          delegate_to: "{{ proxmox_node_ip }}"
+          become: true
+
+        # No --forceStop: a timeout fails the run and leaves the volume open.
+        - name: Shut the container down gracefully
+          ansible.builtin.command: "pct shutdown {{ lxc_ctid }} --timeout {{ firefly_unlock_shutdown_timeout }}"
+          changed_when: true
+          when: firefly_lock_status.stdout is search('running')
+          delegate_to: "{{ proxmox_node_ip }}"
+          become: true
+
+        - name: Unmount and close the data volume
+          ansible.builtin.command:
+            argv:
+              - "{{ proxmox_luks_volume_script }}"
+              - close
+              - "{{ proxmox_luks_volume_name }}"
+              - "{{ proxmox_luks_volume_mountpoint }}"
+          register: firefly_lock_close
+          changed_when: firefly_lock_close.stdout is search('^changed:', multiline=True)
+          delegate_to: "{{ proxmox_node_ip }}"
+          become: true

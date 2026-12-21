@@ -111,6 +111,8 @@ variable "lxc_hosts" {
     disk_gb = optional(number, 8)
     vlan_id = optional(number)
     tags    = optional(list(string), [])
+    # false leaves the container stopped after a node reboot.
+    start_on_boot = optional(bool, true)
     # Overrides var.lxc_template_file_id for this host.
     template_file_id = optional(string)
     # nesting defaults to true: systemd-logind will not start in an

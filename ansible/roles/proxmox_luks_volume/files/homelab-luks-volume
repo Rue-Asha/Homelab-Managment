@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Node-side LUKS data volume for one guest, on a thin LV.
+#   homelab-luks-volume create <name> <vg> <thinpool> <size> <mountpoint> <owner> <subdir>...
+#   homelab-luks-volume open   <name> <vg> <mountpoint>
+#   homelab-luks-volume close  <name> <mountpoint>
+#   homelab-luks-volume status <name> <vg> <mountpoint>
+# The passphrase is read from stdin (first line), never from argv, and handed
+# to cryptsetup on its stdin. Exit 0 = done or already in the wanted state;
+# otherwise one "error: ..." line on stderr. create never formats an LV that
+# already exists: an existing LUKS LV is opened, anything else is refused.
+
+set -uo pipefail
+export LC_ALL=C
+
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+usage() {
+  die "usage: homelab-luks-volume create|open|close|status <name> ... (see the header of $0)"
+}
+
+pass=
+changed=
+
+read_pass() {
+  IFS= read -r pass || true
+  [ -n "$pass" ] || die "empty passphrase on stdin; set proxmox_luks_volume_passphrase in the guest's vault.yml"
+}
+
+lv_exists() { lvs --noheadings -o lv_name "$vg/$name" >/dev/null 2>&1; }
+lv_type() { blkid -p -o value -s TYPE "/dev/$vg/$name" 2>/dev/null; }
+is_open() { cryptsetup status "$name" >/dev/null 2>&1; }
+is_mounted() { findmnt -rn --mountpoint "$mountpoint" >/dev/null 2>&1; }
+
+# luks_open   opens the existing LUKS LV as /dev/mapper/<name>; an LV that is already open
+# only has the passphrase checked, so a stale open mapper cannot hide a wrong vault entry
+luks_open() {
+  if is_open; then
+    printf '%s' "$pass" | cryptsetup open --test-passphrase --key-file=- "/dev/$vg/$name" >/dev/null 2>&1 ||
+      die "the passphrase does not unlock $vg/$name (already open); check proxmox_luks_volume_passphrase in the guest's vault.yml, no data was touched"
+    return 0
+  fi
+  printf '%s' "$pass" | cryptsetup open --key-file=- "/dev/$vg/$name" "$name" >/dev/null 2>&1 ||
+    die "cryptsetup open of $vg/$name failed (wrong passphrase?); check proxmox_luks_volume_passphrase in the guest's vault.yml, no data was touched"
+  changed=1
+}
+
+# mount_volume   mounts the mapper at $mountpoint unless something already is
+mount_volume() {
+  is_mounted && return 0
+  mkdir -p "$mountpoint" || die "cannot create mount point $mountpoint"
+  mount "/dev/mapper/$name" "$mountpoint" ||
+    die "mounting /dev/mapper/$name at $mountpoint failed; inspect it with lsblk -f, the volume stays open"
+  changed=1
+}
+
+# require_luks <next step>   refuses an LV whose blkid type is not crypto_LUKS
+require_luks() {
+  local type
+  type=$(lv_type)
+  [ "$type" = crypto_LUKS ] ||
+    die "$vg/$name exists but is not LUKS (blkid type: ${type:-none}); refusing to touch it, $1"
+}
+
+cmd_create() {
+  [ $# -ge 7 ] || usage
+  name=$1 vg=$2 pool=$3 size=$4 mountpoint=$5 owner=$6
+  shift 6
+  read_pass
+  if lv_exists; then
+    require_luks "inspect it with lsblk -f; this script never formats an existing LV"
+  else
+    # mkfs below must only ever hit the mapper this run opened
+    ! is_open || die "/dev/mapper/$name is already open but $vg/$name does not exist; close it with cryptsetup close $name first"
+    lvcreate -V "$size" -T "$vg/$pool" -n "$name" >/dev/null ||
+      die "lvcreate of $vg/$name in thin pool $vg/$pool failed; check proxmox_luks_volume_vg, proxmox_luks_volume_thinpool and free space"
+    printf '%s' "$pass" | cryptsetup luksFormat --type luks2 --batch-mode --key-file=- "/dev/$vg/$name" >/dev/null ||
+      die "cryptsetup luksFormat of the new LV $vg/$name failed; it holds no data, inspect it with lsblk -f before a re-run"
+    luks_open
+    mkfs.ext4 -q "/dev/mapper/$name" >/dev/null ||
+      die "mkfs.ext4 on /dev/mapper/$name failed; the new LUKS volume holds no data, inspect it with lsblk -f"
+  fi
+  luks_open
+  mount_volume
+  local sub
+  for sub in "$@"; do
+    [ -d "$mountpoint/$sub" ] || { mkdir "$mountpoint/$sub" || die "cannot create $mountpoint/$sub"; changed=1; }
+    chown "$owner" "$mountpoint/$sub" && chmod 0750 "$mountpoint/$sub" ||
+      die "cannot set owner $owner and mode 0750 on $mountpoint/$sub"
+  done
+  if [ -n "$changed" ]; then
+    echo "changed: $vg/$name is LUKS, open and mounted at $mountpoint"
+  else
+    echo "ok: $vg/$name is LUKS, open and mounted at $mountpoint"
+  fi
+}
+
+cmd_open() {
+  [ $# -eq 3 ] || usage
+  name=$1 vg=$2 mountpoint=$3
+  read_pass
+  if ! is_open; then
+    lv_exists || die "$vg/$name does not exist; create it with 00_OPERATIONAL/firefly_volume.yml"
+    require_luks "inspect it with lsblk -f"
+  fi
+  luks_open
+  mount_volume
+  if [ -n "$changed" ]; then
+    echo "changed: $name opened and mounted at $mountpoint"
+  else
+    echo "ok: $name already open and mounted at $mountpoint"
+  fi
+}
+
+cmd_close() {
+  [ $# -eq 2 ] || usage
+  name=$1 mountpoint=$2
+  if is_mounted; then
+    umount "$mountpoint" >/dev/null 2>&1 ||
+      die "cannot unmount $mountpoint (busy?); stop the guest first, the volume stays open"
+    changed=1
+  fi
+  if is_open; then
+    cryptsetup close "$name" >/dev/null 2>&1 || die "cryptsetup close $name failed; the volume is unmounted but still open"
+    changed=1
+  fi
+  if [ -n "$changed" ]; then
+    echo "changed: $name unmounted and closed"
+  else
+    echo "ok: $name already closed"
+  fi
+}
+
+cmd_status() {
+  [ $# -eq 3 ] || usage
+  name=$1 vg=$2 mountpoint=$3
+  local lv=no luks=no open=no mounted=no
+  if lv_exists; then
+    lv=yes
+    [ "$(lv_type)" = crypto_LUKS ] && luks=yes
+  fi
+  is_open && open=yes
+  is_mounted && mounted=yes
+  echo "lv=$lv luks=$luks open=$open mounted=$mounted"
+}
+
+[ $# -ge 1 ] || usage
+sub=$1
+shift
+case $sub in
+  create) cmd_create "$@" ;;
+  open) cmd_open "$@" ;;
+  close) cmd_close "$@" ;;
+  status) cmd_status "$@" ;;
+  *) usage ;;
+esac

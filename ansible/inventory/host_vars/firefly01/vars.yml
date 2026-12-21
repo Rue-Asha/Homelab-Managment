@@ -1,0 +1,56 @@
+---
+# --- app pins (roles/firefly, roles/firefly_importer) ---
+firefly_version: v6.7.22
+firefly_importer_version: v2.3.12
+
+common_timezone: Europe/Berlin
+
+# --- encrypted data volume (00_OPERATIONAL/firefly_volume.yml, firefly_unlock.yml) ---
+# 02_SERVICES/firefly.yml asserts that every dest below is mounted. The passphrase is
+# proxmox_luks_volume_passphrase in host_vars/firefly01/vault.yml.
+proxmox_luks_volume_name: firefly01-data
+proxmox_luks_volume_vg: pve
+proxmox_luks_volume_thinpool: data
+proxmox_luks_volume_size: 10G
+proxmox_luks_volume_mountpoint: /mnt/firefly01-data
+proxmox_luks_volume_owner: "100000:100000"
+proxmox_luks_volume_binds:
+  - {src: firefly, dest: /var/lib/firefly}
+  - {src: importer, dest: /var/lib/firefly-importer}
+  - {src: snapshots, dest: /var/backups/sqlite-snapshot}
+
+# --- nginx in front of php-fpm: Firefly on :80, the importer on :8081 ---
+nginx_fastcgi_enabled: true
+nginx_restrict_to_trusted_proxies: true
+nginx_remove_default_site: true
+nginx_fastcgi_sites:
+  - name: firefly
+    listen_port: 80
+    root: /opt/firefly/current/public
+    socket: /run/php/firefly.sock
+    server_aliases:
+      - '~^firefly\.[a-z0-9-]+\.ts\.net$'
+  - name: firefly-importer
+    listen_port: 8081
+    root: /opt/firefly-importer/current/public
+    socket: /run/php/firefly-importer.sock
+    server_aliases:
+      - '~^firefly-importer\.[a-z0-9-]+\.ts\.net$'
+    read_timeout: "{{ firefly_importer_request_timeout }}"
+    basic_auth_user: importer
+    basic_auth_password: "{{ vault_firefly_importer_basic_auth_password }}"
+
+# --- sqlite backups (roles/sqlite_snapshot, roles/sqlite_backup, 00_OPERATIONAL/sqlite_restore.yml) ---
+# The node only ever stores age ciphertext; the private key is sqlite_restore_age_identity in the vault.
+sqlite_backups:
+  service: firefly
+  unit: php8.5-fpm.service
+  owner: firefly
+  group: firefly
+  mode: "0640"
+  release_link: /opt/firefly/current
+  healthz_url: http://127.0.0.1/health
+  encrypt: true
+  age_recipient: age1psm6s7na7tf9xtxsq7n8n4ememtf6830lnjjpghmk5x3zuzrjefqyvmusc
+  databases:
+    - /var/lib/firefly/firefly.db

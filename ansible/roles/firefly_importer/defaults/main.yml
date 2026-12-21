@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT-0
+---
+# --- Service identity ---
+firefly_importer_user: firefly-importer
+firefly_importer_group: firefly-importer
+
+# --- Source: the upstream release tarball; the tag is the "image tag" ---
+# Assets are named with the tag's leading `v`; each has a `<file>.sha256`
+# holding `<hash> *<file>`.
+firefly_importer_releases_url: https://github.com/firefly-iii/data-importer/releases/download
+firefly_importer_version: v2.3.12          # release tag to deploy
+firefly_importer_artifact: "DataImporter-{{ firefly_importer_version }}.tar.gz"
+firefly_importer_artifact_url: "{{ firefly_importer_releases_url }}/{{ firefly_importer_version }}/{{ firefly_importer_artifact }}"
+
+# --- On-host layout (contract C5; the data dir is a bind mount of the encrypted volume) ---
+firefly_importer_base_dir: /opt/firefly-importer
+firefly_importer_releases_dir: "{{ firefly_importer_base_dir }}/releases"
+firefly_importer_current_link: "{{ firefly_importer_base_dir }}/current"
+firefly_importer_data_dir: /var/lib/firefly-importer
+firefly_importer_config_dir: "{{ firefly_importer_data_dir }}/config"
+firefly_importer_env_file: "{{ firefly_importer_config_dir }}/importer.env"
+firefly_importer_storage_dir: "{{ firefly_importer_data_dir }}/storage"
+firefly_importer_import_configs_dir: "{{ firefly_importer_data_dir }}/import-configs"
+
+# --- php-fpm (the php role owns the service; this role owns its pool) ---
+firefly_importer_php_fpm_service: "{{ php_fpm_service }}"
+firefly_importer_php_fpm_pool_dir: "{{ php_fpm_pool_dir }}"
+firefly_importer_pool_file: "{{ firefly_importer_php_fpm_pool_dir }}/firefly-importer.conf"
+firefly_importer_pool_socket: /run/php/firefly-importer.sock
+# nginx runs as www-data and talks to the pool socket.
+firefly_importer_socket_owner: www-data
+firefly_importer_socket_group: www-data
+firefly_importer_pool_max_children: 5
+# An import through the browser can run long.
+firefly_importer_request_timeout: 300s
+
+# --- Environment (templates/env.j2) ---
+# Firefly III on loopback: nginx serves it on :80 and allows loopback.
+firefly_importer_firefly_url: http://127.0.0.1
+# The name Rue's browser uses for Firefly. vault_firefly_tailnet_domain is
+# `<tailnet>.ts.net`; the repo never names the tailnet.
+firefly_importer_vanity_url: "https://firefly.{{ vault_firefly_tailnet_domain | default('') }}"
+firefly_importer_log_level: notice
+# The only hop in front of the pool is nginx on loopback behind Tailscale
+# Serve; without this the importer builds its Enable Banking callback URL with
+# http and the wrong host.
+firefly_importer_trusted_proxies: "*"
+
+# --- Deploy ---
+firefly_importer_keep_releases: 5
+
+# --- Smoke check (tasks/verify.yml) ---
+# Requested through nginx on the host; /health is exempt from basic auth.
+firefly_importer_smoke_url: http://127.0.0.1:8081/health
+firefly_importer_smoke_headers: {}
+firefly_importer_smoke_retries: 10
+firefly_importer_smoke_delay: 3
+
+# --- Vault variables the preflight requires (contract C6) ---
+# The access token is not listed: the playbook skips this role without it.
+firefly_importer_required_vars:
+  - firefly_importer_enable_banking_app_id
+  - firefly_importer_enable_banking_private_key
+  - vault_firefly_tailnet_domain

@@ -1,0 +1,42 @@
+---
+- name: Deploy Firefly III and the Data Importer
+  hosts: firefly
+  become: true
+  gather_facts: true
+  pre_tasks:
+    - name: Assert the encrypted data volume is mounted in the guest
+      ansible.builtin.assert:
+        that: >-
+          (proxmox_luks_volume_binds | map(attribute='dest') | list)
+          is subset(ansible_facts['mounts'] | map(attribute='mount') | list)
+        fail_msg: >-
+          The data volume is not mounted in the guest ({{
+          proxmox_luks_volume_binds | map(attribute='dest') | join(', ') }} expected).
+          Run 00_OPERATIONAL/firefly_unlock.yml to open it (and
+          00_OPERATIONAL/firefly_volume.yml first on a fresh rollout), then run this
+          playbook again.
+        quiet: true
+    - name: Assert the importer basic-auth password is vaulted
+      ansible.builtin.assert:
+        that: vault_firefly_importer_basic_auth_password | default('') | length > 0
+        fail_msg: >-
+          vault_firefly_importer_basic_auth_password is not set. Add it to
+          host_vars/firefly01/vault.yml (nginx guards the importer on :8081 with it), then run
+          this playbook again.
+        quiet: true
+  roles:
+    - common          # base host config (02 layer)
+    - php             # PHP 8.5 FPM runtime
+    - nginx           # fastcgi vhosts: Firefly on :80, the importer on :8081
+    - sqlite_snapshot # pre-deploy database snapshot; a failure stops the play before the release changes
+    - firefly         # Firefly III: fetch release, php-fpm pool, smoke check through nginx
+    - role: firefly_importer
+      when: firefly_importer_access_token | default('') | length > 0
+  post_tasks:
+    - name: Notice that the importer was skipped
+      ansible.builtin.debug:
+        msg: >-
+          firefly_importer was skipped: firefly_importer_access_token is not set.
+          Create the token in Firefly, add it to host_vars/firefly01/vault.yml and run
+          02_SERVICES/firefly.yml again; that run deploys the importer.
+      when: firefly_importer_access_token | default('') | length == 0

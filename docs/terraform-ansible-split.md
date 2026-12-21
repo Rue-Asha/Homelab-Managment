@@ -43,6 +43,7 @@ desired-state model. Three consequences, all visible in the code it removed:
 | `proxmox_lxc_bootstrap` — root password | **deleted**, see Secrets |
 | `proxmox_lxc_bootstrap` — `ansible` user + sudo | homelab LXC template; `ansible/roles/guest_bootstrap` converges the keys via `01_BASE_CONFIGURATION/bootstrap.yml` |
 | `ansible/roles/proxmox_lxc_tun` | **unchanged**, still Ansible, run by `01_BASE_CONFIGURATION/tailscale.yml` — see below |
+| `ansible/roles/proxmox_luks_volume` | Ansible, run by `00_OPERATIONAL/firefly_volume.yml`: the Firefly volume's `lxc.mount.entry` lines — see below |
 | `ansible/roles/common`, all of `02_SERVICES` | **unchanged** |
 
 The app-per-LXC, two-repo, build-on-host service model is untouched. Nothing
@@ -103,6 +104,16 @@ remove the stale node in the Tailscale admin console, then
 scripts/fetch-inventory.sh
 ansible-playbook ansible/playbooks/01_BASE_CONFIGURATION/tailscale.yml   # TUN, baseline, Tailscale; key at the prompt
 ```
+
+The second raw-key case is `firefly01`'s data volume. `ansible/roles/proxmox_luks_volume`
+writes three `lxc.mount.entry` lines (marker `# {mark} ANSIBLE MANAGED - firefly01 data
+volume`) into `/etc/pve/lxc/<ctid>.conf`, binding subdirs of the LUKS volume into the
+guest. Terraform's `mount_point` cannot do this: Proxmox allows bind mounts only for
+`root@pam`, not for the Terraform API token. The lines have no `optional`, so a locked
+volume makes `pct start` fail. The same consequence applies: `terraform plan` never
+notices the lines are missing, and a recreated `firefly01` needs `firefly_volume.yml`
+and `firefly_unlock.yml` again. The role's markers are covered by the same
+`ignore_changes = [description]`. See `docs/firefly.md`.
 
 ## How Ansible learns about hosts
 

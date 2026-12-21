@@ -6,7 +6,8 @@ proxmox_lxc_tun_enabled: true
 
 # --- Tailscale Services (02_SERVICES/tailnet-services.yml) ---
 # Each app is published at https://<name>.<tailnet>.ts.net and proxied to the
-# host's LAN address on :80. `host` is an inventory name; its address comes from
+# host's LAN address on :80, or on `port` where an entry sets one. `health_path` is what the
+# deploy probes (default /healthz). `host` is an inventory name; its address comes from
 # hosts.auto.tfvars. The ts.net name for each app's nginx vhost derives from `name`.
 tailscale_services_services:
   - {name: life-manager, host: life-manager01}
@@ -14,3 +15,5 @@ tailscale_services_services:
   - {name: cooking-hub, host: rues-cooking-hub01}
   - {name: creative-archive, host: creative-archive01}
   - {name: notes-archive, host: notes-archive01}
+  - {name: firefly, host: firefly01, health_path: /health}
+  - {name: firefly-importer, host: firefly01, port: 8081, health_path: /health}

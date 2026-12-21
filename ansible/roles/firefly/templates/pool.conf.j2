@@ -1,0 +1,12 @@
+; {{ ansible_managed }}
+[{{ firefly_pool_name }}]
+user = {{ firefly_user }}
+group = {{ firefly_group }}
+listen = {{ firefly_pool_socket }}
+listen.owner = {{ firefly_pool_socket_owner }}
+listen.group = {{ firefly_pool_socket_owner }}
+listen.mode = 0660
+pm = ondemand
+pm.max_children = {{ firefly_pool_max_children }}
+pm.process_idle_timeout = 60s
+php_admin_value[memory_limit] = {{ firefly_pool_memory_limit }}

@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT-0
+---
+# A release is only fetched and activated when the requested version differs
+# from the live one, recorded in a marker file inside the active release.
+- name: Read the currently deployed version marker
+  ansible.builtin.slurp:
+    src: "{{ firefly_importer_current_link }}/.deployed_version"
+  register: firefly_importer_deployed_marker
+  changed_when: false
+  failed_when: false
+
+- name: Determine the currently deployed version
+  ansible.builtin.set_fact:
+    firefly_importer_deployed_version: >-
+      {{ (firefly_importer_deployed_marker['content'] | b64decode | trim)
+         if (firefly_importer_deployed_marker['content'] is defined)
+         else '' }}
+
+- name: Decide whether a new release must be deployed
+  ansible.builtin.set_fact:
+    firefly_importer_redeploy: >-
+      {{ firefly_importer_deployed_version != firefly_importer_version }}
+
+- name: Compute the timestamped release directory
+  ansible.builtin.set_fact:
+    firefly_importer_release_dir: >-
+      {{ firefly_importer_releases_dir }}/{{ now(utc=true, fmt='%Y%m%d%H%M%S') }}
+  when: firefly_importer_redeploy | bool
+
+# Upstream publishes `<hash> *<file>` next to the tarball; the download fails
+# on a mismatch, before anything is unpacked.
+- name: Download the release tarball and verify its checksum
+  ansible.builtin.get_url:
+    url: "{{ firefly_importer_artifact_url }}"
+    dest: "{{ firefly_importer_base_dir }}/{{ firefly_importer_artifact }}"
+    checksum: "sha256:{{ firefly_importer_artifact_url }}.sha256"
+    mode: "0644"
+  when: firefly_importer_redeploy | bool
+
+- name: Create the release directory
+  ansible.builtin.file:
+    path: "{{ firefly_importer_release_dir }}"
+    state: directory
+    owner: "{{ firefly_importer_user }}"
+    group: "{{ firefly_importer_group }}"
+    mode: "0755"
+  when: firefly_importer_redeploy | bool
+
+# The tarball has no top-level directory: artisan, vendor/ and public/ (with
+# its built js and build assets) unpack straight into the release dir.
+- name: Unpack the release tarball
+  ansible.builtin.unarchive:
+    src: "{{ firefly_importer_base_dir }}/{{ firefly_importer_artifact }}"
+    dest: "{{ firefly_importer_release_dir }}"
+    remote_src: true
+    owner: "{{ firefly_importer_user }}"
+    group: "{{ firefly_importer_group }}"
+  when:
+    - firefly_importer_redeploy | bool
+    - not ansible_check_mode
+
+- name: Remove the downloaded tarball
+  ansible.builtin.file:
+    path: "{{ firefly_importer_base_dir }}/{{ firefly_importer_artifact }}"
+    state: absent
+  when: firefly_importer_redeploy | bool
+
+- name: Record the deployed version inside the release
+  ansible.builtin.copy:
+    content: "{{ firefly_importer_version }}\n"
+    dest: "{{ firefly_importer_release_dir }}/.deployed_version"
+    owner: "{{ firefly_importer_user }}"
+    group: "{{ firefly_importer_group }}"
+    mode: "0644"
+  when: firefly_importer_redeploy | bool

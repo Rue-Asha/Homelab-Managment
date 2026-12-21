@@ -1,11 +1,11 @@
 # Apps over HTTPS (Tailscale Services)
 
-The 5 apps are reachable at `https://<name>.<tailnet>.ts.net` from any device on
+The 7 apps are reachable at `https://<name>.<tailnet>.ts.net` from any device on
 the tailnet. `tailscale01` publishes each app as a Tailscale Service and proxies it
 over HTTP to the app's LAN address; tailscaled provisions and renews the certificate
 (Let's Encrypt), so there is no certificate handling in this repo. nginx on each app
 guest answers HTTP only to `tailscale01` and loopback and returns 403 to every other
-peer (`nginx_restrict_to_trusted_proxies`, set on the 5 app hosts). Break-glass paths:
+peer (`nginx_restrict_to_trusted_proxies`, set on the app hosts). Break-glass paths:
 SSH to the guest, or `http://<LAN IP>` from a tailnet device with subnet routes (the
 subnet router makes the request arrive from `192.168.0.230`, which is allowed). The
 tailnet name is not in the repo: read it from the admin console or `tailscale status`.
@@ -17,6 +17,8 @@ tailnet name is not in the repo: read it from the admin console or `tailscale st
 | `svc:cooking-hub` | `http://192.168.0.228:80` |
 | `svc:creative-archive` | `http://192.168.0.229:80` |
 | `svc:notes-archive` | `http://192.168.0.232:80` |
+| `svc:firefly` | `http://192.168.0.234:80` |
+| `svc:firefly-importer` | `http://192.168.0.234:8081` |
 
 The list lives in `ansible/inventory/host_vars/tailscale01/vars.yml`
 (`tailscale_services_services`); the addresses come from `hosts.auto.tfvars`. It is
@@ -24,10 +26,14 @@ applied by `ansible/playbooks/02_SERVICES/tailnet-services.yml` (role
 `tailscale_services`, see its README), which the deploy runs when the playbook, the
 role or `host_vars/tailscale01` change.
 
+`svc:firefly` and `svc:firefly-importer` both point at `firefly01`; the importer is on
+port 8081 and both are checked at `/health`. Their rollout order is in `docs/firefly.md`.
+The Rollout section below describes the first five services.
+
 ## Admin console
 
 Done by hand, once, in the Tailscale admin console. Nothing here is code. Tick every
-line before the pilot; the pilot needs only `svc:arcade`, the merge needs all five.
+line before the pilot; the pilot needs only `svc:arcade`, the merge needs all seven.
 The tailnet name has the form `<name>.<tailnet>.ts.net` (the pilot tailnet was
 `tailcfa074`); read yours from this console or `tailscale status`.
 
@@ -35,8 +41,8 @@ The tailnet name has the form `<name>.<tailnet>.ts.net` (the pilot tailnet was
 - [ ] DNS: **HTTPS Certificates** is on. The service names then appear in the public
   certificate-transparency logs (accepted).
 - [ ] Services: **Services, Add service**, name `<name>`, endpoint `tcp:443`, for
-  `arcade` first and later `life-manager`, `cooking-hub`, `creative-archive` and
-  `notes-archive`. If the console has no Services page, stop: the plan does not
+  `arcade` first and later `life-manager`, `cooking-hub`, `creative-archive`,
+  `notes-archive`, `firefly` and `firefly-importer`. If the console has no Services page, stop: the plan does not
   include them.
 - [ ] Access controls: **both** of the following, merged into the existing policy.
   The explicit grant is needed because the default `*` grant does not cover
@@ -50,7 +56,9 @@ The tailnet name has the form `<name>.<tailnet>.ts.net` (the pilot tailnet was
     {"src": ["autogroup:member"], "dst": ["svc:arcade"],           "ip": ["443"]},
     {"src": ["autogroup:member"], "dst": ["svc:cooking-hub"],      "ip": ["443"]},
     {"src": ["autogroup:member"], "dst": ["svc:creative-archive"],  "ip": ["443"]},
-    {"src": ["autogroup:member"], "dst": ["svc:notes-archive"],     "ip": ["443"]}
+    {"src": ["autogroup:member"], "dst": ["svc:notes-archive"],     "ip": ["443"]},
+    {"src": ["autogroup:member"], "dst": ["svc:firefly"],           "ip": ["443"]},
+    {"src": ["autogroup:member"], "dst": ["svc:firefly-importer"],  "ip": ["443"]}
   ],
   "tagOwners": {"tag:subnet-router": ["autogroup:admin"]},
   "autoApprovers": {
@@ -60,12 +68,14 @@ The tailnet name has the form `<name>.<tailnet>.ts.net` (the pilot tailnet was
       "svc:arcade":           ["tag:subnet-router"],
       "svc:cooking-hub":      ["tag:subnet-router"],
       "svc:creative-archive": ["tag:subnet-router"],
-      "svc:notes-archive":    ["tag:subnet-router"]
+      "svc:notes-archive":    ["tag:subnet-router"],
+      "svc:firefly":          ["tag:subnet-router"],
+      "svc:firefly-importer": ["tag:subnet-router"]
     }
   }
   ```
 
-  Add the five grants to the grants you already have (keep the default `*` grant);
+  Add the seven grants to the grants you already have (keep the default `*` grant);
   the `tagOwners` line is the existing one from `docs/tailscale-subnet-router.md`.
   For the pilot, only the `svc:arcade` lines are needed.
 - [ ] Client devices (phone, laptop): Tailscale DNS is on, see [Clients](#clients).

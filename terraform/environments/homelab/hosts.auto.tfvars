@@ -123,6 +123,21 @@ lxc_hosts = {
     swap    = 512
     disk_gb = 4
   }
+
+  # Firefly III plus its data importer, PHP and SQLite on an encrypted data
+  # volume the node unlocks by hand. start_on_boot is false so a node reboot
+  # leaves it stopped instead of starting against the locked volume; unlock it
+  # with 00_OPERATIONAL/firefly_unlock.yml. Configured by 02_SERVICES/firefly.yml.
+  "firefly01" = {
+    ipv4          = "192.168.0.234/24"
+    groups        = ["firefly"]
+    tags          = ["web", "terraform"]
+    cores         = 2
+    memory        = 2048
+    swap          = 512
+    disk_gb       = 8
+    start_on_boot = false
+  }
 }
 
 # retropie01 is deliberately absent: the box is not currently provisioned. Its

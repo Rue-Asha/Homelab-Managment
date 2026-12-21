@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT-0
 ---
-# Services to publish: a list of {name: <svc name>, host: <inventory hostname>}.
-# The target is http://<that host's ansible_host>:<tailscale_services_target_port>,
+# Services to publish: a list of {name: <svc name>, host: <inventory hostname>},
+# each optionally with `port` (target port, default tailscale_services_target_port)
+# and `health_path` (default /healthz).
+# The target is http://<that host's ansible_host>:<port>,
 # so each address stays declared once, in hosts.auto.tfvars. Set in
 # host_vars/tailscale01/vars.yml.
 tailscale_services_services: []
@@ -15,5 +17,5 @@ tailscale_services_min_version: "1.86.0"
 tailscale_services_target_port: 80
 tailscale_services_https_port: 443
 
-# Seconds each backend gets to answer /healthz after the apply.
+# Seconds each backend gets to answer its health path after the apply.
 tailscale_services_healthz_timeout: 5

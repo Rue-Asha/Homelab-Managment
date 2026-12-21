@@ -23,6 +23,7 @@ module "lxc" {
 
   template_file_id = coalesce(each.value.template_file_id, var.lxc_template_file_id)
 
-  features = each.value.features
-  tags     = each.value.tags
+  features      = each.value.features
+  start_on_boot = each.value.start_on_boot
+  tags          = each.value.tags
 }

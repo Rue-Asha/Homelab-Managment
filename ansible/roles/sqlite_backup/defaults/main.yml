@@ -13,4 +13,8 @@ sqlite_backup_snapshot_cmd: /usr/local/sbin/sqlite-snapshot
 # Upper bound for every pct/sqlite3 call, per guest call.
 sqlite_backup_guest_timeout: 300
 
+# Plaintext of encrypted guests lives here only while a snapshot is pulled and
+# encrypted; keep it on tmpfs.
+sqlite_backup_tmp_dir: /run/homelab-sqlite-backup
+
 sqlite_backup_on_calendar: "*-*-* 03:30:00"

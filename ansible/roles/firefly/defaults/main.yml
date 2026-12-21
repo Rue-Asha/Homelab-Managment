@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: MIT-0
+---
+# --- Service identity ---
+firefly_user: firefly
+firefly_group: firefly
+firefly_service_name: firefly
+
+# --- Source: Firefly III's own GitHub release, pinned by tag ---
+# Assets are `FireflyIII-<tag>.tar.gz` with a `<file>.sha256` beside it
+# (`<hash> *<file>`). The tarball is flat: no top-level directory to strip.
+firefly_releases_url: https://github.com/firefly-iii/firefly-iii/releases/download
+firefly_version: v6.7.22                   # release tag to deploy
+firefly_artifact: "FireflyIII-{{ firefly_version }}.tar.gz"
+firefly_artifact_url: "{{ firefly_releases_url }}/{{ firefly_version }}/{{ firefly_artifact }}"
+
+# --- On-host layout (design C5) ---
+# The data dir is a bind mount of the encrypted volume; the env file, storage/
+# and the SQLite file live there so a redeploy never touches them.
+firefly_base_dir: /opt/firefly
+firefly_releases_dir: "{{ firefly_base_dir }}/releases"
+firefly_current_link: "{{ firefly_base_dir }}/current"
+firefly_data_dir: /var/lib/firefly
+firefly_config_dir: "{{ firefly_data_dir }}/config"
+firefly_storage_dir: "{{ firefly_data_dir }}/storage"
+firefly_db_path: "{{ firefly_data_dir }}/firefly.db"
+firefly_env_file: "{{ firefly_config_dir }}/firefly.env"
+firefly_storage_subdirs:
+  - app/public
+  - build
+  - database
+  - export
+  - framework/cache/data
+  - framework/sessions
+  - framework/views
+  - logs
+  - upload
+
+# --- php-fpm pool (php_fpm_pool_dir, php_fpm_service and php_bin come from the php role) ---
+firefly_pool_name: firefly
+firefly_pool_socket: /run/php/firefly.sock
+firefly_pool_socket_owner: www-data
+firefly_pool_max_children: 8
+firefly_pool_memory_limit: 512M
+
+# --- Application environment (design C6) ---
+# firefly_app_key and vault_firefly_tailnet_domain come from host_vars/firefly01/vault.yml.
+# The public name is the Tailscale Service `firefly.<tailnet>.ts.net`.
+firefly_tailnet_domain: "{{ vault_firefly_tailnet_domain | default('') }}"
+firefly_app_url: "https://{{ firefly_service_name }}.{{ firefly_tailnet_domain }}"
+firefly_site_owner: firefly@localhost
+firefly_timezone: Europe/Berlin
+firefly_default_language: en_US
+
+# --- Deploy ---
+# Firefly's documented upgrade steps, run as the service user in the new
+# release before `current` moves; the first one also builds a fresh database.
+firefly_artisan_commands:
+  - [migrate, --seed, --force]
+  - [firefly-iii:upgrade-database]
+  - [firefly-iii:laravel-passport-keys]
+  - [cache:clear]
+  - [view:clear]
+firefly_keep_releases: 5
+
+# --- Smoke check (tasks/verify.yml) ---
+# Requested through nginx on the host; the Firefly server is the only one on :80.
+firefly_smoke_url: http://127.0.0.1/health
+firefly_smoke_headers: {}
+firefly_smoke_retries: 10
+firefly_smoke_delay: 3

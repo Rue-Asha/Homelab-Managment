@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Ensure the release directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ firefly_user }}"
+    group: "{{ firefly_group }}"
+    mode: "0755"
+  loop:
+    - "{{ firefly_base_dir }}"
+    - "{{ firefly_releases_dir }}"
+
+- name: Ensure the data directory exists
+  ansible.builtin.file:
+    path: "{{ firefly_data_dir }}"
+    state: directory
+    owner: "{{ firefly_user }}"
+    group: "{{ firefly_group }}"
+    mode: "0750"
+
+# The env file holds APP_KEY: root writes it, the pool user only reads it.
+- name: Ensure the config directory exists
+  ansible.builtin.file:
+    path: "{{ firefly_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ firefly_group }}"
+    mode: "0750"
+
+- name: Ensure the storage directory tree exists
+  ansible.builtin.file:
+    path: "{{ firefly_storage_dir }}/{{ item }}"
+    state: directory
+    owner: "{{ firefly_user }}"
+    group: "{{ firefly_group }}"
+    mode: "0750"
+  loop: "{{ ['.'] + firefly_storage_subdirs }}"

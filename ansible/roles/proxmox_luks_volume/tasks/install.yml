@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT-0
+---
+# From the node's own Debian trixie/main repo (spike-s1.md (c)), no extra repo.
+- name: Ensure cryptsetup is installed on the node
+  ansible.builtin.apt:
+    name:
+      - cryptsetup
+    state: present
+    cache_valid_time: 3600
+  delegate_to: "{{ proxmox_node_ip }}"
+  become: true

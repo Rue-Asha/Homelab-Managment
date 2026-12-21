@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Uniquely named: the firefly role has its own, and a shared name would run once for both.
+- name: Restart php-fpm for firefly-importer
+  ansible.builtin.service:
+    name: "{{ firefly_importer_php_fpm_service }}"
+    state: restarted

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Raw lxc.* keys, which Terraform cannot express (same exception as
+# proxmox_lxc_tun). No "optional": with the volume locked the bind source is
+# missing and pct start fails, so nothing can write to the plaintext rootfs.
+- name: Ensure the data volume bind mounts in the container's Proxmox config
+  ansible.builtin.blockinfile:
+    path: "{{ proxmox_luks_volume_lxc_conf_dir }}/{{ lxc_ctid }}.conf"
+    marker: "# {mark} ANSIBLE MANAGED - {{ inventory_hostname }} data volume"
+    block: |
+      {% for bind in proxmox_luks_volume_binds %}
+      lxc.mount.entry: {{ proxmox_luks_volume_mountpoint }}/{{ bind['src'] }} {{ bind['dest'] | regex_replace('^/+', '') }} none bind,create=dir 0 0
+      {% endfor %}
+  delegate_to: "{{ proxmox_node_ip }}"
+  become: true
+  notify:
+    - Read the container status for the data volume mounts
+    - Restart the container for the data volume mounts

@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Read the release that is active before this run
+  ansible.builtin.stat:
+    path: "{{ firefly_importer_current_link }}"
+  register: firefly_importer_previous_link
+
+# verify.yml rolls back to this if the new release fails its smoke check.
+- name: Remember the release that is active before this run
+  ansible.builtin.set_fact:
+    firefly_importer_previous_release: "{{ firefly_importer_previous_link['stat']['lnk_target'] | default('', true) }}"
+
+# The release's own storage/ and .env would be lost with the release; both
+# live on the data volume.
+- name: Drop the release's bundled storage directory
+  ansible.builtin.file:
+    path: "{{ firefly_importer_release_dir }}/storage"
+    state: absent
+  when: firefly_importer_redeploy | bool
+
+- name: Link the release's storage and env file to the data volume
+  ansible.builtin.file:
+    src: "{{ item.src }}"
+    dest: "{{ firefly_importer_release_dir }}/{{ item.dest }}"
+    state: link
+    owner: "{{ firefly_importer_user }}"
+    group: "{{ firefly_importer_group }}"
+    force: true
+  loop:
+    - { src: "{{ firefly_importer_storage_dir }}", dest: storage }
+    - { src: "{{ firefly_importer_env_file }}", dest: .env }
+  when: firefly_importer_redeploy | bool
+
+# Atomic go-live in one symlink swap; php-fpm restarts so $realpath_root in
+# nginx resolves to the new release.
+- name: Activate the new release
+  ansible.builtin.file:
+    src: "{{ firefly_importer_release_dir }}"
+    dest: "{{ firefly_importer_current_link }}"
+    state: link
+    owner: "{{ firefly_importer_user }}"
+    group: "{{ firefly_importer_group }}"
+    force: true
+  when: firefly_importer_redeploy | bool
+  notify: Restart php-fpm for firefly-importer

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Install apt repository tooling
+  ansible.builtin.apt:
+    name:
+      - python3-debian
+      - ca-certificates
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Download the Sury keyring package
+  ansible.builtin.get_url:
+    url: "{{ php_keyring_url }}"
+    dest: /var/cache/apt/debsuryorg-archive-keyring.deb
+    checksum: "sha256:{{ php_keyring_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the Sury keyring package
+  ansible.builtin.apt:
+    deb: /var/cache/apt/debsuryorg-archive-keyring.deb
+    state: present
+
+- name: Add Sury apt repository
+  ansible.builtin.deb822_repository:
+    name: php
+    types: [deb]
+    uris: "{{ php_repo_uri }}"
+    suites: ["{{ php_repo_suite }}"]
+    components: [main]
+    signed_by: "{{ php_keyring_path }}"
+    state: present
+  notify: Update apt cache

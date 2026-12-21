@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT-0
+---
+galaxy_info:
+  author: Rue Asha
+  description: >-
+    Deploy the Firefly III Data Importer: sha256-verified release tarball with
+    atomic symlink go-live, its own php-fpm pool, env file and state on the
+    encrypted data volume. Requires the php role and an nginx fastcgi vhost.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - firefly
+    - php
+
+# The play orchestrates php + firefly_importer + nginx.
+dependencies: []

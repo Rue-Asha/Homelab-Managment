@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT-0
+---
+- name: Ensure the release directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ firefly_importer_user }}"
+    group: "{{ firefly_importer_group }}"
+    mode: "0755"
+  loop:
+    - "{{ firefly_importer_base_dir }}"
+    - "{{ firefly_importer_releases_dir }}"
+
+# The data dir is the volume's bind mount; everything below it is created here.
+- name: Ensure the state directories exist on the data volume
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ firefly_importer_user }}"
+    group: "{{ firefly_importer_group }}"
+    mode: "0750"
+  loop:
+    - "{{ firefly_importer_data_dir }}"
+    - "{{ firefly_importer_storage_dir }}"
+    - "{{ firefly_importer_storage_dir }}/conversion-routines"
+    - "{{ firefly_importer_storage_dir }}/submission-routines"
+    - "{{ firefly_importer_storage_dir }}/jobs"
+    - "{{ firefly_importer_storage_dir }}/logs"
+    - "{{ firefly_importer_storage_dir }}/uploads"
+    - "{{ firefly_importer_storage_dir }}/framework"
+    - "{{ firefly_importer_storage_dir }}/framework/cache"
+    - "{{ firefly_importer_storage_dir }}/framework/cache/data"
+    - "{{ firefly_importer_storage_dir }}/framework/sessions"
+    - "{{ firefly_importer_storage_dir }}/framework/views"
+    - "{{ firefly_importer_import_configs_dir }}"
+
+- name: Ensure the config directory exists
+  ansible.builtin.file:
+    path: "{{ firefly_importer_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ firefly_importer_group }}"
+    mode: "0750"

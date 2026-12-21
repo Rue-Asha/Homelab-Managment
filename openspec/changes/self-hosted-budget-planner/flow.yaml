@@ -1,0 +1,19 @@
+track: feature
+live: true
+triage: 'feature (live) — Firefly III + Data Importer in a new LXC, PHP runtime, Enable Banking timer import, age-encrypted backups, LUKS data volume with manual unlock, seed. Appetite: 4–5 sessions, two PRs.'
+gate0: 2026-12-20
+gate1: 2026-12-20
+gate2_pr1: 2026-12-21
+pr1_nits: 'fix now 1,2,3,5,6,9,10,11; follow-up issue 7,8,12,13,14'
+base: main
+learnings:
+  - 'Explore questions on a tool choice → present the research tradeoffs before asking to decide; Rue rejected two question rounds to clarify first (budget method, Firefly fit, sync semantics, why backups).'
+  - 'Rue said "encrypted on disk" for backups → at explore, ask whether that means backup copies or live data at rest; Rue widened Gate 0 to a LUKS data volume after R1 spelled out the difference.'
+  - 'Rue asked for parallel build across worktrees at Gate 0 → state the wave plan and the two-PR split (live steps need a merged deploy) already in the Gate 0 summary.'
+  - 'U1: proof.sh --all takes ~5 min and the builder polled repeatedly to wait → brief builders to run --all via run_in_background and wait for the notice, no polling.'
+  - 'U2: the workstation reaches 192.168.0.0/24 over wlp194s0 and tailscale0 (subnet route), so a plain ping goes via tailscale and proves nothing → ping with -I wlp194s0 and read ip neigh; .233 answered ARP only.'
+  - 'U4: firefly-host.sh reads the expected IP from openspec/changes/<change>/spike-s1.md, which moves on archive → tests must not read change-dir docs; fix before verify (hardcode or read hosts.auto.tfvars).'
+  - 'Pre-commit gate blocks red commits, so test-first tasks (red before green) end up as one commit per unit → brief builders that a red-first task commits together with its green task.'
+  - 'age 1.4 (Arch) makes post-quantum age1pq1 keys by default; Debian trixie ships age 1.2.1 which cannot use them → generate node-side recipients with age-keygen -pq=false (docs/backups.md should say so).'
+  - 'Repo fixtures print "ok: Scenario: …", flow-verify only maps "ok - / PASS:" → 86 false coverage gaps; feed an --extra-log built from scripts/tests/*.sh with ok: rewritten to PASS: (or have the harness print PASS:).'
+  - 'Reviewer found a live-breaking nginx fastcgi_param inheritance bug that text-regex fixture tests could not catch → for generated nginx config, test per-location directive completeness (array directives are not inherited once a location sets one).'

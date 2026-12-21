@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: MIT-0
+---
+# Atomic go-live: link data into the new release, migrate it, then repoint
+# `current` in a single symlink swap. Rollback = repoint `current` at a
+# previous release (verify.yml).
+- name: Read the release that is active before this run
+  ansible.builtin.stat:
+    path: "{{ firefly_current_link }}"
+  register: firefly_previous_link
+
+# verify.yml rolls back to this if the new release fails its smoke check.
+- name: Remember the release that is active before this run
+  ansible.builtin.set_fact:
+    firefly_previous_release: "{{ firefly_previous_link['stat']['lnk_target'] | default('', true) }}"
+
+# The migration opens the file, so it has to exist and belong to the service user.
+- name: Ensure the SQLite database file exists
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ firefly_db_path }}"
+    force: false
+    owner: "{{ firefly_user }}"
+    group: "{{ firefly_group }}"
+    mode: "0640"
+
+- name: Replace the release's storage directory with the one on the data volume
+  ansible.builtin.file:
+    path: "{{ firefly_release_dir }}/storage"
+    state: absent
+  when: firefly_redeploy | bool
+
+- name: Link the release's storage and .env into the data directory
+  ansible.builtin.file:
+    src: "{{ item['src'] }}"
+    dest: "{{ firefly_release_dir }}/{{ item['name'] }}"
+    state: link
+    owner: "{{ firefly_user }}"
+    group: "{{ firefly_group }}"
+    force: true
+  loop:
+    - { name: storage, src: "{{ firefly_storage_dir }}" }
+    - { name: .env, src: "{{ firefly_env_file }}" }
+  loop_control:
+    label: "{{ item['name'] }}"
+  when: firefly_redeploy | bool
+
+# Upstream's documented upgrade steps, in the new release and before the swap,
+# so a failing migration leaves the running release in place.
+- name: Run Firefly's migration and upgrade commands
+  ansible.builtin.command:
+    argv: "{{ [php_bin, 'artisan'] + item }}"
+    chdir: "{{ firefly_release_dir }}"
+  become: true
+  become_user: "{{ firefly_user }}"
+  loop: "{{ firefly_artisan_commands }}"
+  loop_control:
+    label: "{{ item | join(' ') }}"
+  changed_when: true
+  when: firefly_redeploy | bool
+
+- name: Activate the new release
+  ansible.builtin.file:
+    src: "{{ firefly_release_dir }}"
+    dest: "{{ firefly_current_link }}"
+    state: link
+    owner: "{{ firefly_user }}"
+    group: "{{ firefly_group }}"
+    force: true
+  when: firefly_redeploy | bool
+  notify: Restart php-fpm for firefly
